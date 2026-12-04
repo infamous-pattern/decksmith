@@ -11,7 +11,7 @@ use crate::{
 use decksmith_core::{
     RawEvent,
     device_context::{DeviceContext, DeviceId},
-    device_model::ControlAddress,
+    device_model::{ControlAddress, DeviceDescriptor},
     microphone_holds::HoldToken,
     shared_dispatch::{ActionScope, RequestId},
 };
@@ -54,6 +54,18 @@ impl View {
 pub struct Feedback {
     pub scope: ActionScope,
     pub result: Result<()>,
+}
+#[derive(Clone, Copy, PartialEq, Eq, serde::Serialize)]
+pub(crate) struct AudioReading {
+    percent: u16,
+    muted: bool,
+}
+
+#[derive(PartialEq, Eq, serde::Serialize)]
+pub(crate) struct LiveAudio {
+    pub revision: u64,
+    keys: BTreeMap<u8, Option<AudioReading>>,
+    dials: BTreeMap<u8, Option<AudioReading>>,
 }
 #[derive(Clone, Copy, PartialEq, Eq)]
 pub(crate) struct EditTicket {
@@ -109,6 +121,7 @@ pub struct Runtime {
     mirror: Arc<RwLock<View>>,
     display_diagnostics: bool,
     dirty: BTreeSet<DeviceId>,
+    monitor_dirty: BTreeSet<DeviceId>,
     strip_dirty: BTreeSet<DeviceId>,
     guarded_strip_dirty: BTreeSet<DeviceId>,
     guarded_render_pending: BTreeSet<DeviceId>,
@@ -208,6 +221,7 @@ impl Runtime {
             display_diagnostics: std::env::var_os("DECKSMITH_DISPLAY_DIAGNOSTICS").as_deref()
                 == Some(std::ffi::OsStr::new("1")),
             dirty: ids.into_iter().collect(),
+            monitor_dirty: BTreeSet::new(),
             strip_dirty: BTreeSet::new(),
             guarded_strip_dirty: BTreeSet::new(),
             guarded_render_pending: BTreeSet::new(),
@@ -441,6 +455,51 @@ impl Runtime {
             })
             .collect()
     }
+    pub(crate) fn live_audio(
+        &self,
+        status: &decksmith_device::manager::SessionStatus,
+    ) -> Option<LiveAudio> {
+        if self.native_observer.is_none() || !status.input_ready || !status.display_ready {
+            return None;
+        }
+        let id = status.id;
+        let context = self.context(id, ControlAddress::Key(0)).ok()?;
+        let scope = self.scope(context);
+        if self.native_contexts.get(&id) != Some(&context)
+            || !self.mirror.read().unwrap().accepts(&scope)
+        {
+            return None;
+        }
+        let page = status.page?;
+        let revision = self.catalog.profile(id).ok()?.revision;
+        let observed = &self.touch.get(&id)?.targets;
+        let readings = |slots, address: fn(u8) -> ControlAddress| {
+            (0..slots)
+                .filter_map(|slot| {
+                    let target = self.controls.audio_target(id, page, address(slot))?;
+                    let state = observed.iter().find(|(key, _)| key == target)?.1;
+                    Some((
+                        slot,
+                        state.map(|s| AudioReading {
+                            percent: s.percent,
+                            muted: s.muted,
+                        }),
+                    ))
+                })
+                .collect::<BTreeMap<_, _>>()
+        };
+        let descriptor = DeviceDescriptor::for_model(status.model);
+        let keys = readings(descriptor.key_count(), ControlAddress::Key);
+        let dials = readings(descriptor.geometry().dials, ControlAddress::DialRotation);
+        if keys.is_empty() && dials.is_empty() {
+            return None;
+        }
+        Some(LiveAudio {
+            revision,
+            keys,
+            dials,
+        })
+    }
     fn trace_display(&self, id: DeviceId, event: &'static str, reason: &'static str) {
         if self.display_diagnostics
             && let Some(slot) = self.layouts.keys().position(|candidate| *candidate == id)
@@ -591,6 +650,7 @@ impl Runtime {
         let lease = proxy.lease();
         self.revoke(id, "device_attach");
         let attached = self.controls.attach(revision, slot, Box::new(proxy))?;
+        self.touch.get_mut(&attached).unwrap().monitors.clear();
         self.leases.insert(id, lease);
         self.sync();
         Ok(attached)
@@ -639,10 +699,10 @@ impl Runtime {
         let changed = self.host_sleep_epoch != Some(epoch);
         let had_observation = self.host_sleep_epoch.is_some();
         let was_blocked = self.host_sleeping;
-        let had_connection = self.statuses().iter().any(|unit| unit.connection > 0);
         if !changed && blocked == was_blocked {
             return Ok(());
         }
+        let had_connection = self.statuses().iter().any(|unit| unit.connection > 0);
         self.host_sleeping = blocked;
         self.host_sleep_epoch = Some(epoch);
         self.apply_gate(true)?;
@@ -741,6 +801,9 @@ impl Runtime {
         // recovered physical session disabled or revive the stale ticket.
         self.edits.clear();
         self.gate_state = state;
+        for state in self.touch.values_mut() {
+            state.monitors.clear();
+        }
         self.gated_painted.clear();
         self.next_meter = Instant::now();
         self.sync();
@@ -905,6 +968,49 @@ impl Runtime {
             }
         }
     }
+    pub(crate) fn monitor_gate(&self) -> (bool, u64) {
+        (
+            self.gate_state.0 || self.gate_state.1,
+            self.controls.manager().desktop_epoch(),
+        )
+    }
+
+    pub(crate) fn monitor_readings(&self, id: DeviceId) -> crate::system_monitors::Readings {
+        if self.monitor_gate().0 {
+            return Default::default();
+        }
+        self.touch
+            .get(&id)
+            .map(|state| state.monitors.clone())
+            .unwrap_or_default()
+    }
+
+    pub(crate) fn update_monitors(
+        &mut self,
+        active: &crate::system_monitors::DeviceSubscriptions,
+        readings: &crate::system_monitors::Readings,
+    ) {
+        for (id, state) in &mut self.touch {
+            let next = active
+                .get(id)
+                .map(|(_, subscriptions)| subscriptions)
+                .into_iter()
+                .flatten()
+                .filter_map(|(target, chart)| {
+                    let mut value = readings.get(target)?.clone();
+                    if !chart {
+                        value.history = None;
+                    }
+                    Some((target.clone(), value))
+                })
+                .collect();
+            if state.monitors != next {
+                state.monitors = next;
+                self.monitor_dirty.insert(*id);
+            }
+        }
+    }
+
     pub(crate) fn update_system(&mut self, states: crate::system_actions::States) {
         if self.system_states != states {
             self.system_states = states;
@@ -1054,6 +1160,7 @@ impl Runtime {
             builtin @ (Action::OpenApplication { .. }
             | Action::OpenWebsite { .. }
             | Action::System { .. }
+            | Action::Display { .. }
             | Action::AudioSelect { .. }) => self
                 .actions
                 .submit(
@@ -1247,11 +1354,13 @@ impl Runtime {
                 .remove(&reply.scope.device.device);
             self.full_render_pending.remove(&reply.scope.device.device);
             match reply.frame {
-                Ok(device_render::Update::Full(frame)) => {
-                    if let Err(e) =
-                        self.controls
-                            .paint(reply.scope.device, &frame.keys, frame.touch.as_deref())
-                    {
+                Ok(device_render::Update::Full(frame, monitor_keys)) => {
+                    if let Err(e) = self.controls.paint_with_display_keys(
+                        reply.scope.device,
+                        &frame.keys,
+                        frame.touch.as_deref(),
+                        monitor_keys,
+                    ) {
                         feedback.push(Feedback {
                             scope: reply.scope,
                             result: Err(e),
@@ -1287,7 +1396,8 @@ impl Runtime {
                 }),
             }
         }
-        let dirty: Vec<_> = self.dirty.union(&self.strip_dirty).copied().collect();
+        let mut dirty = self.dirty.clone();
+        dirty.extend(self.monitor_dirty.iter().chain(&self.strip_dirty));
         for id in dirty {
             let Ok(context) = self.controls.manager().context(id, ControlAddress::Key(0)) else {
                 continue;
@@ -1295,13 +1405,14 @@ impl Runtime {
             let Some(status) = self.statuses().into_iter().find(|s| s.id == id) else {
                 continue;
             };
-            // Meter bursts do not repeatedly supersede an initial full render.
-            // Once its model/page frame is queued, only the latest strip is needed.
-            if !self.dirty.contains(&id) && self.painted.get(&id) != Some(&context) {
+            // A reading arriving during the first page render must not replace
+            // it or advertise readiness early.
+            let page_changed = self.dirty.contains(&id);
+            if !page_changed && self.painted.get(&id) != Some(&context) {
                 continue;
             }
-            let full = self.dirty.contains(&id) || self.painted.get(&id) != Some(&context);
-            let guarded = full || self.guarded_strip_dirty.contains(&id);
+            let full = page_changed || self.monitor_dirty.contains(&id);
+            let guarded = page_changed || self.guarded_strip_dirty.contains(&id);
             // A meter update must never supersede an in-flight page or state render.
             if !full && self.full_render_pending.contains(&id) {
                 continue;
@@ -1331,6 +1442,7 @@ impl Runtime {
                     self.full_render_pending.insert(id);
                 }
                 self.dirty.remove(&id);
+                self.monitor_dirty.remove(&id);
                 self.strip_dirty.remove(&id);
                 self.guarded_strip_dirty.remove(&id);
             }

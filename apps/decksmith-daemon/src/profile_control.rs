@@ -10,6 +10,7 @@ use decksmith_core::{
 };
 use decksmith_device::{
     VirtualDeck,
+    manager::SessionStatus,
     registry::{Candidate, Discovery},
 };
 use serde::{Deserialize, Serialize};
@@ -25,6 +26,76 @@ use std::{
 };
 type Result<T> = std::result::Result<T, &'static str>;
 const LIMIT: usize = 1_048_576;
+
+struct Preview {
+    device: DeviceId,
+    layout: String,
+    renderer: Renderer,
+    frames: [Option<PreviewFrame>; 2],
+}
+
+#[derive(PartialEq, Eq)]
+struct PreviewContext {
+    page: u8,
+    profile_revision: u64,
+    session: Option<SessionStatus>,
+    device: Option<DeviceContext>,
+}
+
+#[derive(PartialEq, Eq)]
+struct PreviewInputs {
+    context: PreviewContext,
+    brightness: u8,
+    plugin: Option<u64>,
+    monitors: crate::system_monitors::Readings,
+}
+
+struct PreviewFrame {
+    inputs: PreviewInputs,
+    revision: String,
+    pixels: Vec<u8>,
+}
+
+impl Preview {
+    fn frame(
+        &mut self,
+        inputs: PreviewInputs,
+        touch: bool,
+        runtime: DeviceId,
+        sequence: &mut u64,
+    ) -> Result<&PreviewFrame> {
+        let cache = &mut self.frames[usize::from(touch)];
+        if cache.as_ref().is_none_or(|frame| frame.inputs != inputs) {
+            let page = inputs.context.page;
+            let state = TouchState {
+                brightness: Some(inputs.brightness),
+                monitors: inputs.monitors.clone(),
+                ..Default::default()
+            };
+            let pixels = if touch {
+                self.renderer.touch_frame(page, state)?
+            } else {
+                self.renderer.keys(page, state)?
+            };
+            if let Some(frame) = cache
+                .as_mut()
+                .filter(|frame| frame.inputs.context == inputs.context && frame.pixels == pixels)
+            {
+                frame.inputs = inputs;
+            } else {
+                *sequence = sequence
+                    .checked_add(1)
+                    .ok_or("preview_revision_exhausted")?;
+                *cache = Some(PreviewFrame {
+                    inputs,
+                    revision: format!("{runtime}:{sequence}"),
+                    pixels,
+                });
+            }
+        }
+        cache.as_ref().ok_or("preview_missing")
+    }
+}
 
 pub(crate) struct Renderer {
     pages: Pages,
@@ -91,6 +162,9 @@ impl Renderer {
         };
         Ok(Frame { keys, touch })
     }
+    pub(crate) fn monitor_key_mask(&self, page: u8) -> u16 {
+        self.pages.monitor_key_mask(page)
+    }
 }
 #[derive(Clone, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
@@ -128,7 +202,8 @@ struct Host {
     controls: Controls,
     runtime: DeviceId,
     renderers: BTreeMap<DeviceId, Renderer>,
-    preview: Option<(DeviceId, String, Renderer)>,
+    preview: Option<Preview>,
+    preview_sequence: u64,
     live: Option<crate::live_profiles::Link>,
     native: bool,
     cancelled: Arc<AtomicBool>,
@@ -157,6 +232,7 @@ impl Host {
             runtime: random_device_id()?,
             renderers,
             preview: None,
+            preview_sequence: 0,
             live: None,
             native: false,
             cancelled: Arc::new(AtomicBool::new(false)),
@@ -220,11 +296,24 @@ impl Host {
                 serde_json::json!({"slot":c.slot(),"model":c.model(),"association":association})
             })
             .collect();
-        let sessions = self.live.as_ref().map_or_else(
-            || self.controls.manager().statuses(),
-            |link| link.view().sessions.clone(),
-        );
-        Ok(serde_json::json!({"api_version":2,"mode":self.mode.name(),"runtime":self.runtime,"generation":self.catalog.generation,"selected":self.catalog.selected,"devices":self.catalog.summaries(),"sessions":sessions,"history":self.store.history_status()?,"discovery":{"available":self.discovery_available,"revision":self.discovery_revision,"candidates":candidates},"actions_available":self.mode == Mode::PermanentService,"live_profiles":self.live.is_some(),"native_actions":self.native,"legacy_import_prepared":self.import_plus.is_some()}).to_string())
+        let live = self.live.as_ref().map(|link| link.view());
+        let offline;
+        let sessions = if let Some(view) = &live {
+            &view.sessions
+        } else {
+            offline = self.controls.manager().statuses();
+            &offline
+        };
+        let audio = live.as_ref().map(|view| &view.audio);
+        Ok(serde_json::json!({
+            "api_version":2,"mode":self.mode.name(),"runtime":self.runtime,"generation":self.catalog.generation,
+            "selected":self.catalog.selected,"devices":self.catalog.summaries(),"sessions":sessions,
+            "history":self.store.history_status()?,
+            "discovery":{"available":self.discovery_available,"revision":self.discovery_revision,"candidates":candidates},
+            "actions_available":self.mode == Mode::PermanentService,"live_profiles":self.live.is_some(),
+            "native_actions":self.native,"legacy_import_prepared":self.import_plus.is_some(),
+            "live_audio":audio
+        }).to_string())
     }
     fn profile(&self, id: DeviceId) -> Result<String> {
         let p = self.catalog.profile(id)?;
@@ -552,17 +641,37 @@ impl Host {
         self.profile(id)
     }
     fn preview(&mut self, id: DeviceId, bytes: &str, page: u8, touch: bool) -> Result<Vec<u8>> {
-        let model = self.catalog.profile(id)?.document().model();
+        self.preview_if_changed(id, bytes, page, touch, "")
+            .map(|(_, pixels)| pixels)
+    }
+
+    fn preview_if_changed(
+        &mut self,
+        id: DeviceId,
+        bytes: &str,
+        page: u8,
+        touch: bool,
+        known: &str,
+    ) -> Result<(String, Vec<u8>)> {
         if bytes.len() > LIMIT {
             return Err("layout_too_large");
+        }
+        let profile = self.catalog.profile(id)?;
+        let model = profile.document().model();
+        if touch && model != DeviceModel::Plus {
+            return Err("device_has_no_touch");
         }
         if self
             .preview
             .as_ref()
-            .is_none_or(|(owner, raw, _)| *owner != id || raw != bytes)
+            .is_none_or(|preview| preview.device != id || preview.layout != bytes)
         {
-            let renderer = Renderer::new(bytes.as_bytes(), model)?;
-            self.preview = Some((id, bytes.into(), renderer));
+            self.preview = Some(Preview {
+                device: id,
+                layout: bytes.into(),
+                renderer: Renderer::new(bytes.as_bytes(), model)?,
+                frames: [None, None],
+            });
         }
         let brightness = self
             .catalog
@@ -571,20 +680,45 @@ impl Host {
             .find(|s| s.id == id)
             .ok_or("unknown_device")?
             .brightness;
-        let renderer = &mut self.preview.as_mut().ok_or("preview_missing")?.2;
-        let state = TouchState {
-            brightness: Some(brightness),
-            ..Default::default()
+        let view = self.live.as_ref().map(|link| link.view());
+        let session = match &view {
+            Some(view) => view.sessions.iter().find(|s| s.id == id).cloned(),
+            None => self
+                .controls
+                .manager()
+                .statuses()
+                .into_iter()
+                .find(|s| s.id == id),
         };
-        // Avoid rendering the other surface on each preview request.
-        if touch {
-            if model != DeviceModel::Plus {
-                return Err("device_has_no_touch");
-            }
-            renderer.pages.preview_touch(page, state)
+        let monitors = view
+            .as_ref()
+            .filter(|_| !touch && session.as_ref().is_some_and(|s| s.page == Some(page)))
+            .and_then(|view| view.monitors.get(&id))
+            .cloned()
+            .unwrap_or_default();
+        let device = match &view {
+            Some(view) => view.contexts.get(&id).copied(),
+            None => self.context(id).ok(),
+        };
+        let preview = self.preview.as_mut().ok_or("preview_missing")?;
+        let inputs = PreviewInputs {
+            context: PreviewContext {
+                page,
+                profile_revision: profile.revision,
+                session,
+                device,
+            },
+            brightness,
+            plugin: preview.renderer.pages.preview_plugin_revision(page, touch),
+            monitors,
+        };
+        let frame = preview.frame(inputs, touch, self.runtime, &mut self.preview_sequence)?;
+        let pixels = if frame.revision == known {
+            Vec::new()
         } else {
-            renderer.keys(page, state)
-        }
+            frame.pixels.clone()
+        };
+        Ok((frame.revision.clone(), pixels))
     }
 }
 enum Operation {
@@ -597,12 +731,14 @@ enum Operation {
     Save(DeviceId, Token, String, u8, String, u8),
     Page(DeviceId, Token, u8),
     Preview(DeviceId, String, u8, bool),
+    PreviewIfChanged(DeviceId, String, u8, bool, String),
     Previous(DeviceId),
     Test(DeviceId, Token, String, u8, u8),
 }
 enum Reply {
     Text(String),
     Bytes(Vec<u8>),
+    Preview(String, Vec<u8>),
 }
 struct Request {
     operation: Operation,
@@ -829,6 +965,26 @@ impl WorkspaceApi {
     ) -> zbus::fdo::Result<Vec<u8>> {
         self.0.preview(device, layout, page, touch).await
     }
+    async fn preview_if_changed(
+        &self,
+        device: &str,
+        layout: &str,
+        page: u8,
+        touch: bool,
+        known: &str,
+    ) -> zbus::fdo::Result<(String, Vec<u8>)> {
+        if layout.len() > LIMIT || known.len() > 64 {
+            return Err(zbus::fdo::Error::InvalidArgs(
+                "preview_request_too_large".into(),
+            ));
+        }
+        let operation =
+            Operation::PreviewIfChanged(id(device)?, layout.into(), page, touch, known.into());
+        match self.0.send(operation).await? {
+            Reply::Preview(revision, pixels) => Ok((revision, pixels)),
+            _ => Err(zbus::fdo::Error::Failed("invalid_reply".into())),
+        }
+    }
     async fn archive_history(&self, generation: u64) -> zbus::fdo::Result<String> {
         self.0.archive_history(generation).await
     }
@@ -878,6 +1034,9 @@ fn execute(host: &mut Host, op: Operation) -> Result<Reply> {
         Operation::Save(id, t, raw, p, n, b) => host.save(id, t, &raw, p, &n, b).map(Reply::Text),
         Operation::Page(id, t, p) => host.page(id, t, p).map(Reply::Text),
         Operation::Preview(id, raw, p, t) => host.preview(id, &raw, p, t).map(Reply::Bytes),
+        Operation::PreviewIfChanged(id, raw, p, t, known) => host
+            .preview_if_changed(id, &raw, p, t, &known)
+            .map(|(revision, pixels)| Reply::Preview(revision, pixels)),
     }
 }
 pub(crate) fn start_connected(
@@ -1667,6 +1826,146 @@ mod tests {
         );
         assert!(p.host.preview(p.plus, &raw, 0, false).is_err());
     }
+
+    #[test]
+    fn conditional_preview_fences_layout_page_surface_and_device_lifecycle() {
+        let mut p = pair();
+        let raw = std::str::from_utf8(p.host.catalog.profile(p.plus).unwrap().document().bytes())
+            .unwrap()
+            .to_owned();
+        let raw = raw.as_str();
+        let (first, rgb) = p
+            .host
+            .preview_if_changed(p.plus, raw, 0, false, "")
+            .unwrap();
+        assert_eq!(rgb, p.host.preview(p.plus, raw, 0, false).unwrap());
+        assert_eq!(
+            p.host
+                .preview_if_changed(p.plus, raw, 0, false, &first)
+                .unwrap(),
+            (first.clone(), Vec::new())
+        );
+        let (touch, strip) = p
+            .host
+            .preview_if_changed(p.plus, raw, 0, true, &first)
+            .unwrap();
+        assert_ne!(first, touch);
+        assert_eq!(strip.len(), 800 * 100 * 3);
+        assert_eq!(
+            p.host
+                .preview_if_changed(p.plus, raw, 0, false, &first)
+                .unwrap()
+                .1
+                .len(),
+            0
+        );
+        let mut layout: serde_json::Value = serde_json::from_str(raw).unwrap();
+        layout["pages"][0]["keys"][0] = serde_json::json!({"label":"Changed","background_color":"blue","action":{"type":"none"}});
+        let edited = layout.to_string();
+        let (draft, changed) = p
+            .host
+            .preview_if_changed(p.plus, &edited, 0, false, &first)
+            .unwrap();
+        assert_ne!(draft, first);
+        assert_ne!(changed, rgb);
+        let (next, image) = p
+            .host
+            .preview_if_changed(p.plus, &edited, 1, false, &draft)
+            .unwrap();
+        assert_eq!(image.len(), rgb.len());
+        assert_ne!(next, draft);
+        let mk2 = include_str!("../../../config/mk2-default.json");
+        let (_, image) = p
+            .host
+            .preview_if_changed(p.mk2, mk2, 0, false, &next)
+            .unwrap();
+        assert_eq!(image.len(), 15 * 72 * 72 * 3);
+        let (before, pixels) = p.host.preview_if_changed(p.plus, raw, 0, true, "").unwrap();
+        p.host.controls.gate(false, true).unwrap();
+        p.host.controls.gate(false, false).unwrap();
+        p.host.controls.poll_round();
+        let (after, resumed) = p
+            .host
+            .preview_if_changed(p.plus, raw, 0, true, &before)
+            .unwrap();
+        assert_ne!(after, before);
+        assert_eq!(resumed, pixels);
+        p.host.controls.disconnect(p.plus).unwrap();
+        let (offline, disconnected) = p
+            .host
+            .preview_if_changed(p.plus, raw, 0, true, &after)
+            .unwrap();
+        assert_ne!(offline, after);
+        assert_eq!(disconnected, pixels);
+        let discovery = Discovery::new(vec![Candidate::new(
+            0,
+            DeviceModel::Plus,
+            Some("fixture-plus"),
+        )])
+        .unwrap();
+        let generation = p.host.controls.discover(discovery).unwrap();
+        p.host
+            .controls
+            .attach(generation, 0, Box::new(VirtualDeck::new(DeviceModel::Plus)))
+            .unwrap();
+        p.host.controls.poll_round();
+        let (online, reconnected) = p
+            .host
+            .preview_if_changed(p.plus, raw, 0, true, &offline)
+            .unwrap();
+        assert_ne!(online, offline);
+        assert_eq!(reconnected, pixels);
+    }
+
+    #[test]
+    fn preview_revision_changes_for_visible_monitor_readings_only() {
+        use crate::system_monitors::{Reading, Target};
+        let p = pair();
+        let raw = p.host.catalog.profile(p.plus).unwrap().document().bytes();
+        let mut layout: serde_json::Value = serde_json::from_slice(raw).unwrap();
+        layout["pages"][0]["keys"][0] = serde_json::json!({
+            "label":"CPU", "action":{"type":"none"},
+            "plugin":{"provider":"com.infamous-pattern.system-monitor","action":"cpu","schema":1,"settings":{}}
+        });
+        let id = random_device_id().unwrap();
+        let mut preview = Preview {
+            device: id,
+            layout: layout.to_string(),
+            renderer: Renderer::new(&serde_json::to_vec(&layout).unwrap(), DeviceModel::Plus)
+                .unwrap(),
+            frames: [None, None],
+        };
+        let mut sequence = 0;
+        let inputs = |cpu, ram| PreviewInputs {
+            context: PreviewContext {
+                page: 0,
+                profile_revision: 1,
+                session: None,
+                device: None,
+            },
+            brightness: 50,
+            plugin: None,
+            monitors: [
+                (Target::Cpu, Reading::Percent(cpu).into()),
+                (Target::Memory, Reading::Percent(ram).into()),
+            ]
+            .into(),
+        };
+        let first = preview
+            .frame(inputs(4, 21), false, id, &mut sequence)
+            .unwrap()
+            .revision
+            .clone();
+        let hidden = preview
+            .frame(inputs(4, 22), false, id, &mut sequence)
+            .unwrap();
+        assert_eq!(hidden.revision, first);
+        let visible = preview
+            .frame(inputs(8, 22), false, id, &mut sequence)
+            .unwrap();
+        assert_ne!(visible.revision, first);
+    }
+
     #[test]
     fn device_addressed_save_and_navigation_leave_other_frame_context_unchanged() {
         let mut p = pair();

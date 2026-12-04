@@ -38,6 +38,6 @@ with a corrupted sample confirmed the message and preserved both the sample byte
 and current release selection. This does not diagnose the cause of every validator
 failure. Tests and local evidence are retained under
 `outputs/recovery-rehearsal-20261029/`; server evidence is under
-`/home/james/.local/share/decksmith-test-host/manual-runs/recovery-rehearsal-20261029/`.
+`~/.local/share/decksmith-test-host/manual-runs/recovery-rehearsal-20261029/`.
 The manager's ordinary restore merges files, so full downgrade recovery still
 requires a matching build and complete earlier store rather than a merge alone.

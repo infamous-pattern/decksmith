@@ -1,8 +1,9 @@
 # Experimental OpenHomeB companion
 
-The approved Main_LED’s integration can now run as a per-user companion to
-Decksmith Background controls. It remains a scoped compatibility trial, not a
-general plugin manager or accessory picker.
+The optional OpenHomeB companion connects Decksmith to Homebridge. Run it
+alongside Decksmith Background controls, then open **Plugins** to check the
+connection and **Keys & Dials** to assign supported accessories. The status
+and guided rebind workflows described here are in the development build.
 
 Starting Decksmith's background controls starts `decksmith-openhomeb.service`.
 Stopping, quitting, or restarting those controls also stops or restarts the
@@ -37,6 +38,25 @@ owned, private stale runtime artifacts and refuses to replace a live host or a
 symlink. A crash restart re-reads the current light state and never reconstructs
 an input queue. The editor reloads the connection endpoint/token after restart.
 This is process supervision and lifecycle isolation, not an OS sandbox.
+
+## Companion checks from a clean checkout
+
+Run `bash scripts/check_companion.sh` from the repository root. It requires
+Python 3.11 or newer with `venv` and access to PyPI for a checksum-pinned
+WebSockets wheel. The script creates an isolated environment and uses a
+tracked plugin protocol fixture and a mock Homebridge server on loopback.
+It exercises failure, recovery, no-replay behavior, and the companion's local
+HTTP interface. The Gitea quality workflow runs the same checks. Hardware
+and compatibility with the separately packaged OpenHomeB binary are qualified
+independently.
+
+Studio's picker lists at most 256 accessories. For a saved assignment, the
+companion checks its exact ID against the full fresh discovery result. Studio
+can show a saved accessory beyond the picker limit and offers guided rebind
+only after establishing absence. A stale response, a capped legacy response
+or an ambiguous ID leaves the assignment in place.
+The [Fedora 45 verification record](checkpoints/2026-12-01-fedora45-homebridge-discovery-verification.md)
+documents the desktop status and the separate 257-accessory regression.
 
 ## Local installation and recovery
 
@@ -108,11 +128,37 @@ companion restarts and login. It does not change Start Decksmith at login.
 The lightweight manager remains available while disabled or while the server is
 offline; if Background controls itself is stopped, start it on Home first.
 
+Studio shows **Bridge reachability** and **Accessory discovery** separately.
+A server response, including an authentication error, indicates reachability.
+Discovery is ready when Decksmith has a fresh accessory list, including a list
+with zero supported functions. Expand **Homebridge accessory** on a key or
+dial to also check the saved accessory. **Available in discovery** means the
+current list contains that ID and supports the assigned action. Older companion
+builds can report reachability from a fresh list and show **Unknown** when that
+evidence is unavailable.
+
 Reconnect never replays previous input. The tab distinguishes connection loss,
 unavailable accessories, authentication requirements, and unconfirmed commands.
 Check the physical device before reconnecting after an unconfirmed command.
 Enable/Disable is unavailable during an operation, so it cannot interrupt a
 write midway. Server/account editing is available inline under Connection setup.
+
+### Replace a missing accessory in Studio
+
+1. Open **Keys & Dials**, select the affected control, and expand
+   **Homebridge accessory**. Wait for **Accessory discovery** to show **Ready**.
+2. If the saved accessory is missing, choose a **Replacement accessory**.
+   The list shows accessories that support the saved action. If Studio
+   previously observed that assignment in the picker and finds one matching
+   name and kind in the fresh list, it shows a possible replacement. You can
+   also search the list and choose a replacement yourself.
+3. Select **Review replacement…**, check the accessory and action, and choose
+   **Stage replacement**. Studio checks discovery again before updating the
+   draft. The key or dial keeps its label and appearance, and a shared dial
+   keeps its existing scope.
+4. Choose **Save and Apply** to save the new assignment. Reviewing and staging
+   use discovery reads and never send accessory commands. Cancel the review or
+   undo the staged change to keep the original assignment.
 
 ## Server and account setup
 

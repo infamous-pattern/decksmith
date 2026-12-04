@@ -1,11 +1,15 @@
 """Bounded, read-only Homebridge discovery and explicit capability policy."""
+from collections import Counter
 import json
+import http.client
 import math
 import time
 import urllib.request
 import urllib.error
 from urllib.parse import quote
 BASE='http://homebridge.local:8581'
+DISCOVERY_MAX_AGE = 12
+CATALOG_LIMIT = 256
 class NoRedirect(urllib.request.HTTPRedirectHandler):
  def redirect_request(self,*args,**kwargs):return None
 
@@ -93,12 +97,42 @@ class AuthenticationError(RuntimeError):
 
 class Catalog:
  def __init__(self,base=BASE,username='',password='',otp=None):
-  self.items=[];self.updated=0;self.token=None;self.base=base
+  self._discovery = (0, [], {}, Counter())
+  self.token=None;self.base=base
   self.username=username;self.password=password;self.otp=otp;self.expires=0;self.auth_error=None;self.auth_method='none'
+  self._bridge_observation = ('unknown', 0)
+  self._discovery_attempted = False
+
+ @property
+ def items(self):
+  return self._discovery[1][:CATALOG_LIMIT]
+
+ @property
+ def updated(self):
+  return self._discovery[0]
+
+ @updated.setter
+ def updated(self, value):
+  self._discovery = (value, *self._discovery[1:])
+
+ def _open(self, opener, request):
+  try:
+   response = opener.open(request, timeout=5)
+  except urllib.error.HTTPError:
+   # An HTTP error means the endpoint responded, even if discovery failed.
+   self._bridge_observation = ('reachable', time.monotonic())
+   raise
+  except (OSError, http.client.HTTPException):
+   self._bridge_observation = ('unreachable', time.monotonic())
+   raise
+  self._bridge_observation = ('reachable', time.monotonic())
+  return response
+
  def authenticate(self,opener):
   if self.auth_error:raise AuthenticationError(self.auth_error)
   def post(path,data):
-   with opener.open(urllib.request.Request(self.base+path,data=json.dumps(data).encode(),headers={'Content-Type':'application/json'},method='POST'),timeout=5) as r:
+   request = urllib.request.Request(self.base+path,data=json.dumps(data).encode(),headers={'Content-Type':'application/json'},method='POST')
+   with self._open(opener, request) as r:
     raw=r.read(16385)
    if len(raw)>16384:raise ValueError('Invalid authentication response')
    return json.loads(raw)
@@ -128,7 +162,8 @@ class Catalog:
   opener=urllib.request.build_opener(urllib.request.ProxyHandler({}),NoRedirect())
   if self.token is None or time.monotonic()>=self.expires:self.authenticate(opener)
   try:
-   with opener.open(urllib.request.Request(self.base+path,headers={'Authorization':'Bearer '+self.token}),timeout=5) as r:
+   request = urllib.request.Request(self.base+path,headers={'Authorization':'Bearer '+self.token})
+   with self._open(opener, request) as r:
     raw=r.read(2_000_001)
    if len(raw)>2_000_000:raise ValueError('Homebridge response exceeds limit')
    return json.loads(raw)
@@ -141,18 +176,57 @@ class Catalog:
   try:
    raw=self.request('/api/accessories')
    if not isinstance(raw,list) or len(raw)>2048:raise ValueError('Invalid catalogue')
-   items=[v for s in raw if isinstance(s,dict) and (v:=describe(s))]
-   self.items=sorted(items,key=lambda i:(i['kind'],i['name'].casefold(),i['id']))[:256]
-   self.updated=time.monotonic()
+   services = [item for item in raw if isinstance(item, dict)]
+   identities = Counter(item['uniqueId'] for item in services if isinstance(item.get('uniqueId'), str))
+   items = sorted((item for service in services if (item := describe(service))),
+                  key=lambda item: (item['kind'], item['name'].casefold(), item['id']))
+   for item in items:
+    if identities[item['id']] > 1:
+     item['ambiguous'] = True
+   # Publish the visible list, exact-ID lookup and freshness together.
+   self._discovery = (time.monotonic(), items, {item['id']: item for item in items}, identities)
   except Exception:self.updated=0;raise
+  finally:self._discovery_attempted=True
  def one(self,identity):
   raw=self.request('/api/accessories/'+quote(identity,safe=''))
   if raw.get('uniqueId')!=identity:raise ValueError('Accessory identity changed')
   item=describe(raw)
   if not item:raise ValueError('Accessory no longer supported')
   return item,raw
- def snapshot(self):
-  return {'available':bool(self.updated and time.monotonic()-self.updated<12),'items':self.items}
+ def snapshot(self, identity=None):
+  updated, items, by_id, identities = self._discovery
+  available = bool(updated and time.monotonic() - updated < DISCOVERY_MAX_AGE)
+  result = {'available': available, 'items': items[:CATALOG_LIMIT], 'complete': len(items) <= CATALOG_LIMIT}
+  if identity is not None and available:
+   # Look up the saved ID in the fresh upstream result before applying the picker limit.
+   if identities[identity] > 1:
+    status = 'ambiguous'
+   elif identity in by_id:
+    status = 'available'
+   elif identities[identity]:
+    status = 'unsupported'
+   else:
+    status = 'missing'
+   result['saved_accessory'] = {'id': identity, 'status': status}
+   if status == 'available':
+    result['saved_accessory']['item'] = by_id[identity]
+  return result
+
+ def read_status(self, available):
+  bridge, observed_at = self._bridge_observation
+  if time.monotonic() - observed_at >= DISCOVERY_MAX_AGE:
+   bridge = 'unknown'
+  if self.auth_error:
+   discovery = 'sign_in_required'
+  elif available:
+   discovery = 'ready'
+  elif self.updated:
+   discovery = 'stale'
+  elif self._discovery_attempted:
+   discovery = 'unavailable'
+  else:
+   discovery = 'waiting'
+  return {'bridge_status': bridge, 'discovery_status': discovery}
  def states(self):
   if not self.snapshot()['available']:return {}
-  return {i['id']:{'text':caption(i),'on':next((bool(r['value']) for r in i['readings'] if r['type'] in ('On','Active')),True), 'level':next((r['value'] for r in i['readings'] if r['type']==i['level']),None)} for i in self.items}
+  return {i['id']:{'text':caption(i),'on':next((bool(r['value']) for r in i['readings'] if r['type'] in ('On','Active')),True), 'level':next((r['value'] for r in i['readings'] if r['type']==i['level']),None)} for i in self.items if not i.get('ambiguous')}

@@ -402,6 +402,18 @@ A later read-only agent integration or reference-corpus expansion remains a
 separate bounded decision; no runtime/release dependency or physical acceptance
 claim follows from this trial.
 
+## Deckhand v0.13.0 review — November 24
+
+[Deckhand v0.13.0](https://github.com/juicetheforce/deckhand/releases/tag/v0.13.0)
+adds an on-screen Deck and documents current-value feedback for selected
+controls. Its
+[architecture notes](https://github.com/juicetheforce/deckhand/blob/v0.13.0/ARCHITECTURE.md)
+and [continuous-value smoke tests](https://github.com/juicetheforce/deckhand/blob/v0.13.0/scripts/smoke-values.mjs)
+informed Decksmith's live audio readout, dial regression tests and fixed-layout
+touchscreen preview. Deckhand's hardware qualification applies to its own
+configuration. Decksmith implemented these ideas in its own Rust/GTK code and
+keeps its existing native renderer, profile model and runtime dependencies.
+
 ## October 19 reference refresh
 
 Rechecked 21 documented/history/discussion repositories, including our public

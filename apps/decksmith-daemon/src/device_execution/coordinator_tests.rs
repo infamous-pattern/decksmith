@@ -134,6 +134,59 @@ fn meter_bursts_cannot_supersede_a_pending_full_page_render() {
     assert!(!f.runtime.guarded_render_pending.contains(&plus));
 }
 #[test]
+fn live_audio_is_scoped_to_the_applied_page_connection_and_lock() {
+    let mut f = Fixture::new();
+    let id = f.ids[0];
+    f.runtime.native_plan =
+        Some(crate::saved_native::Plan::from_catalog(f.runtime.catalog()).unwrap());
+    // An empty observer never contacts the audio service. Drive its consumed
+    // snapshot with known values on the normal coordinator path.
+    f.runtime.native_observer =
+        Some(crate::shared_native_state::Observer::start_many(vec![]).unwrap());
+    f.runtime.tick();
+    f.runtime.native_states = vec![(
+        "default_output".into(),
+        Some(crate::audio::State {
+            percent: 64,
+            muted: true,
+            active: None,
+            icon: Default::default(),
+        }),
+    )];
+    f.runtime.native_contexts.clear();
+    f.runtime.tick();
+    f.ready();
+
+    let read = |runtime: &Runtime| {
+        let status = runtime.statuses().into_iter().find(|s| s.id == id).unwrap();
+        runtime
+            .live_audio(&status)
+            .map(|audio| serde_json::to_value(audio).unwrap())
+    };
+    let first = read(&f.runtime).unwrap();
+    assert_eq!(
+        first["keys"]["2"],
+        serde_json::json!({"percent":64,"muted":true})
+    );
+    assert!(first["keys"].get("0").is_none());
+
+    f.runtime
+        .navigate(f.runtime.context(id, ControlAddress::Key(0)).unwrap(), 1)
+        .unwrap();
+    assert!(read(&f.runtime).is_none());
+    f.ready();
+    let next = read(&f.runtime).unwrap();
+    assert_eq!(next["keys"]["2"], first["keys"]["2"]);
+
+    f.runtime.gate(true, false).unwrap();
+    assert!(read(&f.runtime).is_none());
+    f.runtime.gate(false, false).unwrap();
+    f.ready();
+    assert!(read(&f.runtime).is_some());
+    f.runtime.disconnect(id).unwrap();
+    assert!(read(&f.runtime).is_none());
+}
+#[test]
 #[ignore = "read-only synthetic coordinator cost diagnostic; run explicitly"]
 fn idle_coordinator_diagnostic() {
     let mut f = Fixture::new();

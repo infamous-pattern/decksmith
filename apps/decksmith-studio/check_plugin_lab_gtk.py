@@ -34,6 +34,8 @@ def tick():
         if stage==0:
             if page.pending or page.state is None:return True
             assert page.health.get_subtitle()=='Connected'
+            assert page.bridge_status.get_subtitle()=='Reachable'
+            assert page.discovery_status.get_subtitle()=='Ready'
             assert scrolling.handlers and not page.get_overlay_scrolling()
             assert page.count.get_subtitle()=='61'
             assert page.toggle.get_label()=='Disable'
@@ -42,6 +44,7 @@ def tick():
             if page.pending:return True
             assert calls.count('disable')==1
             assert page.toggle.get_label()=='Enable' and not page.reconnect.get_sensitive()
+            assert page.bridge_status.get_subtitle()=='Disabled'
             stack.set_visible_child_name('other');hidden_at=time.monotonic();hidden_count=len(calls);stage=2
         elif stage==2:
             if time.monotonic()-hidden_at<1.5:return True
@@ -55,6 +58,9 @@ def tick():
             for status in ('device_unavailable','unconfirmed','disconnected'):
                 value=dict(page.state,connection=status,enabled=True)
                 page.complete(value);assert page.health.get_subtitle()==module.STATUS[status][0]
+            page.complete(dict(page.state, bridge_status='reachable', discovery_status='sign_in_required'))
+            assert page.bridge_status.get_subtitle()=='Reachable'
+            assert page.discovery_status.get_subtitle()=='Sign-in required'
             page.close();assert page.closed and page.timer is None
             print('PASS: manager status, disable, recovery messages, hidden-tab polling and cleanup',flush=True)
             app.quit();return False

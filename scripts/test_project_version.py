@@ -28,10 +28,11 @@ class ProductVersionTests(unittest.TestCase):
             for name in ('decksmithd','decksmithctl'):(binaries/name).write_bytes(b'fixture binary')
             files={'apps/decksmith-studio/panel.py':b'panel','scripts/decksmith-install.py':b'installer',
                    'scripts/package_io.py':b'package library','config/audio.json':b'{}',
-                   'docs/installation.md':b'guide'}
+                   'docs/installation.md':b'guide','README.md':b'fixture','LICENSE':b'fixture'}
             for name,data in files.items():
                 path=root/name;path.parent.mkdir(parents=True,exist_ok=True);path.write_bytes(data)
-            for name in ('README.md','LICENSE'):(root/name).write_text('fixture')
+            (root/'packaging').mkdir()
+            (root/'packaging/runtime-files.txt').write_text('\n'.join(files)+'\n')
             with patch.object(BUILDER,'ROOT',root),patch.object(BUILDER,'compiled_catalogs',return_value={}),\
                  patch.object(BUILDER.subprocess,'run'),patch.object(BUILDER.subprocess,'check_output',side_effect=['a'*40+'\n','']):
                 archive=BUILDER.build(root/'output',binaries)

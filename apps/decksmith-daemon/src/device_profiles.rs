@@ -8,7 +8,7 @@ use crate::{
 };
 use decksmith_core::{
     device_context::{DeviceContext, DeviceId},
-    device_model::DeviceModel,
+    device_model::{ControlAddress, DeviceModel},
 };
 use decksmith_device::{
     manager::{DeviceManager, ReceivedInput, SessionLayout},
@@ -1280,8 +1280,26 @@ impl Controls {
     ) -> Result<()> {
         self.manager.paint(context, keys, touch)
     }
+    pub fn paint_with_display_keys(
+        &mut self,
+        context: DeviceContext,
+        keys: &[u8],
+        touch: Option<&[u8]>,
+        display_keys: u16,
+    ) -> Result<()> {
+        self.manager
+            .paint_with_display_keys(context, keys, touch, display_keys)
+    }
     pub fn stop(&mut self) -> Vec<DeviceId> {
         self.manager.stop()
+    }
+    pub(crate) fn audio_target(
+        &self,
+        id: DeviceId,
+        page: u8,
+        control: ControlAddress,
+    ) -> Option<&str> {
+        self.tables.get(&id)?.audio_target(page, control)
     }
     pub fn resolve(&self, event: &ReceivedInput) -> Result<Option<Action>> {
         if event.context.control != event.input.event.control()

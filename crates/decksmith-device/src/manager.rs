@@ -190,6 +190,9 @@ impl DeviceManager {
             .find(|s| s.id == id)
             .ok_or("unknown_device")
     }
+    pub fn desktop_epoch(&self) -> u64 {
+        self.lock_epoch
+    }
     pub fn active_page(&self, id: DeviceId) -> Result<u8> {
         self.session(id)?.page.ok_or("device_layout_unassigned")
     }
@@ -447,6 +450,15 @@ impl DeviceManager {
         keys: &[u8],
         touch: Option<&[u8]>,
     ) -> Result<()> {
+        self.paint_with_display_keys(context, keys, touch, 0)
+    }
+    pub fn paint_with_display_keys(
+        &mut self,
+        context: DeviceContext,
+        keys: &[u8],
+        touch: Option<&[u8]>,
+        display_keys: u16,
+    ) -> Result<()> {
         if !self.current(&context) {
             return Err("stale_device_context");
         }
@@ -462,7 +474,7 @@ impl DeviceManager {
             return Err("invalid_device_frame");
         }
         let device = s.device.as_mut().ok_or("device_not_ready")?;
-        let result = device.queue_frame(keys, touch);
+        let result = device.queue_frame_with_display_keys(keys, touch, display_keys);
         if let Err(error) = result {
             let _ = device.blank();
             s.failed(error);

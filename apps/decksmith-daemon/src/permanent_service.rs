@@ -653,6 +653,16 @@ pub(crate) fn run(default: &Path, virtual_root: Option<&Path>, seconds: Option<u
     let mut retry = BTreeMap::<DeviceId, Instant>::new();
     let mut plan = crate::saved_native::Plan::from_catalog(runtime.catalog())?;
     let mut plan_generation = runtime.catalog().generation;
+    let mut monitors = crate::system_monitors::Observer::default();
+    let mut monitor_devices = crate::system_monitors::DeviceSubscriptions::new();
+    let mut monitor_epoch = runtime.monitor_gate().1;
+    let mut next_monitors = Instant::now();
+    let mut next_system = Instant::now();
+    let mut have_monitor_keys = plan
+        .pages
+        .values()
+        .flatten()
+        .any(|p| !p.monitors.is_empty());
     let mut system = if physical {
         Some(crate::shared_native_state::SystemObserver::start(
             plan.system.clone(),
@@ -790,9 +800,6 @@ pub(crate) fn run(default: &Path, virtual_root: Option<&Path>, seconds: Option<u
             }
             if runtime.catalog().generation != plan_generation {
                 plan = crate::saved_native::Plan::from_catalog(runtime.catalog())?;
-                if let Some(system) = &mut system {
-                    system.configure(plan.system.clone())?;
-                }
                 if physical
                     && plugin.is_none()
                     && plan.pages.values().flatten().any(|p| p.homebridge)
@@ -803,16 +810,50 @@ pub(crate) fn run(default: &Path, virtual_root: Option<&Path>, seconds: Option<u
                     plugin = None;
                 }
                 plan_generation = runtime.catalog().generation;
+                have_monitor_keys = plan
+                    .pages
+                    .values()
+                    .flatten()
+                    .any(|p| !p.monitors.is_empty());
+                next_monitors = Instant::now();
+                next_system = Instant::now();
             }
-            if let Some(system) = &mut system
-                && let Some(states) = system.snapshot()
-            {
-                runtime.update_system(states);
+            if let Some(system) = &mut system {
+                if Instant::now() >= next_system {
+                    system.configure(plan.active_system(&runtime.statuses()))?;
+                    next_system = Instant::now() + Duration::from_millis(200);
+                }
+                if let Some(states) = system.snapshot() {
+                    runtime.update_system(states);
+                }
             }
             if let Some(plugin) = &mut plugin
                 && plugin.snapshot().is_some()
             {
                 runtime.refresh_plugin_display();
+            }
+            let (blocked, epoch) = runtime.monitor_gate();
+            if (have_monitor_keys || !monitor_devices.is_empty())
+                && (epoch != monitor_epoch || Instant::now() >= next_monitors)
+            {
+                next_monitors = Instant::now() + Duration::from_millis(100);
+                let active = if blocked {
+                    BTreeMap::new()
+                } else {
+                    plan.active_monitors(&runtime.statuses())
+                };
+                let restart = epoch != monitor_epoch;
+                let changed = active != monitor_devices || restart;
+                if changed {
+                    let (targets, reset) =
+                        crate::system_monitors::monitor_targets(&monitor_devices, &active);
+                    monitors.configure(targets, &reset, restart);
+                    monitor_devices = active;
+                }
+                if let Some(readings) = monitors.snapshot(changed) {
+                    runtime.update_monitors(&monitor_devices, &readings);
+                }
+                monitor_epoch = epoch;
             }
             for reply in runtime.tick() {
                 if let Err(code) = reply.result {

@@ -1,6 +1,7 @@
 # Automatic application pages — GNOME/Wayland
 
-In **Edit layout → Pages**, select a page and choose an app under **Switch here for**, then **Save and Apply**. Each application can belong to one page. Bringing
+Select the Deck, open **Pages**, choose a page and assign an app under
+**Switch here for**. Select **Save and Apply**. Each application can belong to one page. Bringing
 that application forward selects its saved page immediately, without a debounce
 delay or pause control. Bringing Teams forward from Brave is a typical example.
 Assignments use installed desktop-file identities, never window titles or content.
@@ -16,6 +17,11 @@ blocks the next assigned application. Switching between windows of the same app
 does not override manual navigation. Decksmith itself cannot be assigned a page,
 and following device status in the editor does not issue another navigation
 request. Unsaved drafts remain intact when the device changes pages.
+
+Open **Studio tools → Why this page?** to compare the page you are editing
+with the connected Deck's active page and see any matching app rule. Use
+**Quick control map** to check the saved controls on each connected Deck's
+active page. [See the Studio tool reference.](USER_GUIDE.md#inspect-and-review-edits)
 
 Assignments move with reordered or renamed pages, are removed with deleted pages,
 and are cleared on duplicates to avoid conflicting rules. Missing installed apps

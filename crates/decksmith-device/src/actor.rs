@@ -21,6 +21,7 @@ struct State {
     stop: bool,
     full_frame: bool,
     key_count: usize,
+    display_keys: u16,
     writing: Option<usize>,
     full_pending: Vec<bool>,
     frame_revision: u64,
@@ -28,12 +29,46 @@ struct State {
     cursor: usize,
     last_read: Instant,
 }
+impl State {
+    fn display_only(&self, index: usize) -> bool {
+        self.display_keys & 1u16.checked_shl(index as u32).unwrap_or(0) != 0
+    }
+}
 struct Shared {
     state: Mutex<State>,
     wake: Condvar,
     alive: AtomicBool,
     epoch: AtomicU64,
     drained: AtomicU64,
+}
+impl Shared {
+    fn new(descriptor: &DeviceDescriptor) -> Self {
+        let surfaces = usize::from(descriptor.key_count())
+            + usize::from(descriptor.capabilities().touch.is_some());
+        Self {
+            state: Mutex::new(State {
+                desired: vec![None; surfaces],
+                sent: vec![None; surfaces],
+                brightness: None,
+                input: VecDeque::with_capacity(INPUT_LIMIT),
+                error: None,
+                stop: false,
+                full_frame: false,
+                key_count: usize::from(descriptor.key_count()),
+                display_keys: 0,
+                writing: None,
+                full_pending: vec![false; surfaces],
+                frame_revision: 0,
+                touch_guarded: false,
+                cursor: 0,
+                last_read: Instant::now(),
+            }),
+            wake: Condvar::new(),
+            alive: AtomicBool::new(true),
+            epoch: AtomicU64::new(1),
+            drained: AtomicU64::new(0),
+        }
+    }
 }
 #[derive(Clone)]
 pub struct Lease(Arc<Shared>);
@@ -53,11 +88,13 @@ impl Lease {
         self.0.alive.load(Ordering::Acquire)
             && s.full_frame
             && !s.full_pending.iter().any(|pending| *pending)
-            && !s.writing.is_some_and(|slot| slot < s.key_count)
+            && !s
+                .writing
+                .is_some_and(|slot| slot < s.key_count && !s.display_only(slot))
             && s.brightness.is_none()
             && s.writing != Some(usize::MAX)
             && !s.touch_guarded
-            && s.desired[..s.key_count] == s.sent[..s.key_count]
+            && (0..s.key_count).all(|i| s.display_only(i) || s.desired[i] == s.sent[i])
     }
 }
 pub struct Device {
@@ -106,7 +143,10 @@ impl DeckDevice for Device {
         if rgb.len() != self.descriptor.key_rgb_bytes() {
             return Err(DeviceError::InvalidKeyImage);
         }
-        self.state()?.desired[usize::from(index)] = Some(Arc::from(rgb));
+        let mut s = self.state()?;
+        s.display_keys &= !1u16.checked_shl(u32::from(index)).unwrap_or(0);
+        s.desired[usize::from(index)] = Some(Arc::from(rgb));
+        drop(s);
         self.shared.wake.notify_one();
         Ok(())
     }
@@ -143,6 +183,14 @@ impl DeckDevice for Device {
         Ok(())
     }
     fn queue_frame(&mut self, keys: &[u8], touch: Option<&[u8]>) -> Result<(), DeviceError> {
+        self.queue_frame_with_display_keys(keys, touch, 0)
+    }
+    fn queue_frame_with_display_keys(
+        &mut self,
+        keys: &[u8],
+        touch: Option<&[u8]>,
+        display_keys: u16,
+    ) -> Result<(), DeviceError> {
         if keys.len() != self.descriptor.key_rgb_bytes() * usize::from(self.descriptor.key_count())
             || match (self.descriptor.capabilities().touch, touch) {
                 (Some(t), Some(b)) => t.rgb_bytes() != b.len(),
@@ -165,10 +213,25 @@ impl DeckDevice for Device {
             .frame_revision
             .checked_add(1)
             .ok_or(DeviceError::Transport)?;
+        // The first frame and any previously guarded write must finish before
+        // that key can refresh without guarding the device.
+        s.display_keys = (0..s.key_count).fold(0, |mask, i| {
+            let bit = 1u16.checked_shl(i as u32).unwrap_or(0);
+            let settled = s.desired[i] == s.sent[i] && s.writing != Some(i);
+            if s.full_frame
+                && s.sent[i].is_some()
+                && !s.full_pending[i]
+                && (settled || s.display_only(i))
+            {
+                mask | (display_keys & bit)
+            } else {
+                mask
+            }
+        });
         s.full_pending = frames
             .iter()
             .enumerate()
-            .map(|(i, frame)| *frame != s.sent[i] || s.writing == Some(i))
+            .map(|(i, frame)| !s.display_only(i) && (*frame != s.sent[i] || s.writing == Some(i)))
             .collect();
         s.desired = frames;
         s.touch_guarded = false;
@@ -208,6 +271,7 @@ impl DeckDevice for Device {
         s.desired.fill(None);
         s.sent.fill(None);
         s.full_frame = false;
+        s.display_keys = 0;
         s.full_pending.fill(false);
         s.touch_guarded = false;
         // Keep queued edges for the manager's held-control drain. Only an actual
@@ -241,30 +305,7 @@ impl Pool {
             return Err(DeviceError::DeviceBusy);
         }
         let descriptor = device.descriptor();
-        let surfaces = usize::from(descriptor.key_count())
-            + usize::from(descriptor.capabilities().touch.is_some());
-        let shared = Arc::new(Shared {
-            state: Mutex::new(State {
-                desired: vec![None; surfaces],
-                sent: vec![None; surfaces],
-                brightness: None,
-                input: VecDeque::with_capacity(INPUT_LIMIT),
-                error: None,
-                stop: false,
-                full_frame: false,
-                key_count: usize::from(descriptor.key_count()),
-                writing: None,
-                full_pending: vec![false; surfaces],
-                frame_revision: 0,
-                touch_guarded: false,
-                cursor: 0,
-                last_read: Instant::now(),
-            }),
-            wake: Condvar::new(),
-            alive: AtomicBool::new(true),
-            epoch: AtomicU64::new(1),
-            drained: AtomicU64::new(0),
-        });
+        let shared = Arc::new(Shared::new(&descriptor));
         let owner = shared.clone();
         let model = descriptor.clone();
         let thread = std::thread::Builder::new()
@@ -482,5 +523,65 @@ fn run(
                     .unwrap();
             }
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use decksmith_core::device_model::DeviceModel;
+
+    #[test]
+    fn monitor_refresh_keeps_input_ready_but_new_page_and_actions_are_guarded() {
+        let descriptor = DeviceDescriptor::for_model(DeviceModel::Mk2);
+        let bytes = descriptor.key_rgb_bytes();
+        let mut keys = vec![0; bytes * usize::from(descriptor.key_count())];
+        let shared = Arc::new(Shared::new(&descriptor));
+        let mut device = Device {
+            descriptor,
+            shared: shared.clone(),
+            receipt: None,
+        };
+        device
+            .queue_frame_with_display_keys(&keys, None, 1)
+            .unwrap();
+        assert!(
+            !device.display_ready(),
+            "initial layout must be transmitted"
+        );
+        {
+            let mut state = shared.state.lock().unwrap();
+            state.sent = state.desired.clone();
+            state.full_pending.fill(false);
+        }
+        keys[0] = 255;
+        device
+            .queue_frame_with_display_keys(&keys, None, 1)
+            .unwrap();
+        assert!(
+            device.display_ready(),
+            "display-only changes do not block input"
+        );
+        shared.state.lock().unwrap().writing = Some(0);
+        assert!(
+            device.display_ready(),
+            "in-flight monitor transfer does not block input"
+        );
+        keys[bytes] = 255;
+        device
+            .queue_frame_with_display_keys(&keys, None, 1)
+            .unwrap();
+        assert!(
+            !device.display_ready(),
+            "changed actionable keys still guard input"
+        );
+
+        device.invalidate_outputs();
+        device
+            .queue_frame_with_display_keys(&keys, None, 1)
+            .unwrap();
+        let state = shared.state.lock().unwrap();
+        assert_eq!(state.display_keys, 0);
+        assert!(state.full_pending.iter().all(|pending| *pending));
     }
 }

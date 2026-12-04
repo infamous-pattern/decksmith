@@ -1,5 +1,10 @@
 # Live page navigation demonstration
 
+For the redesigned Studio, use **Pages** to choose the page to edit. Check
+**Studio tools → Why this page?** to see the selected Deck's active page and
+any matching application rule. The demonstration below records the original
+live-navigation behavior. [See current page settings.](automatic-pages.md)
+
 Display scheduling and completion semantics have changed; see display-scheduler.md.
 Earlier synchronous-rendering descriptions below document prior checkpoints.
 

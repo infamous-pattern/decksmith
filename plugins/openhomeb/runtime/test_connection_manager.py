@@ -1,10 +1,11 @@
 import asyncio
 import tempfile
+import time
 import unittest
 from pathlib import Path
 from unittest.mock import AsyncMock,patch
 from connection_preferences import load,save
-from live_panel import LivePanel
+from test_companion_fixture import panel_fixture as LivePanel
 
 class Preferences(unittest.TestCase):
  def test_persist_and_reject_symlink(self):
@@ -47,6 +48,15 @@ class Manager(unittest.IsolatedAsyncioTestCase):
  async def test_preference_failure_does_not_claim_disabled(self):
   with patch('connection_preferences.save',side_effect=OSError):self.assertFalse(await self.p.perform('disable'))
   self.assertTrue(self.p.enabled);self.assertEqual(self.p.last_error,'settings_error')
+ async def test_status_preserves_an_independent_catalogue_during_control_lockout(self):
+  self.p.catalog.updated=time.monotonic();self.p.manual_recovery=True
+  self.assertEqual(self.p.snapshot()['connection'],'unconfirmed')
+  self.assertEqual(self.p.snapshot()['discovery_status'],'ready')
+  self.assertTrue(self.p.catalog_snapshot()['available'])
+  self.p.enabled=False
+  self.assertEqual(self.p.snapshot()['bridge_status'],'disabled')
+  self.assertEqual(self.p.snapshot()['discovery_status'],'disabled')
+  self.assertFalse(self.p.catalog_snapshot()['available'])
 
 class RefreshScheduling(unittest.IsolatedAsyncioTestCase):
  async def test_busy_actions_do_not_starve_catalog_reads(self):

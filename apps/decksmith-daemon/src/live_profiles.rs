@@ -25,6 +25,8 @@ pub(crate) struct View {
     pub sessions: Vec<SessionStatus>,
     pub contexts: BTreeMap<DeviceId, DeviceContext>,
     pub bindings: Vec<Session>,
+    pub audio: BTreeMap<DeviceId, crate::device_execution::LiveAudio>,
+    pub monitors: BTreeMap<DeviceId, crate::system_monitors::Readings>,
 }
 impl View {
     pub(crate) fn changed(&self, previous: &Self) -> bool {
@@ -32,6 +34,8 @@ impl View {
             || self.catalog.generation != previous.catalog.generation
             || self.bindings != previous.bindings
             || self.contexts != previous.contexts
+            || self.audio != previous.audio
+            || self.monitors != previous.monitors
     }
 }
 enum Operation {
@@ -225,7 +229,20 @@ pub(crate) fn snapshot(runtime: &Runtime, catalog: Arc<Catalog>) -> View {
                 .map(|c| (s.id, c))
         })
         .collect();
+    let audio = sessions
+        .iter()
+        .filter_map(|status| runtime.live_audio(status).map(|value| (status.id, value)))
+        .collect();
+    let monitors = sessions
+        .iter()
+        .filter_map(|status| {
+            let values = runtime.monitor_readings(status.id);
+            (status.connected && !values.is_empty()).then_some((status.id, values))
+        })
+        .collect();
     View {
+        audio,
+        monitors,
         runtime: runtime.instance(),
         catalog,
         sessions,

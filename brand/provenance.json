@@ -6,5 +6,13 @@
   "sha256": "475207fc2de13e19a900f6c504cf559909336f570083dfedad1324de2e37f5e4",
   "width": 1536,
   "height": 1024,
-  "modified": false
+  "modified": false,
+  "runtime_crop": {
+    "file": "decksmith-mark.png",
+    "x": 840,
+    "y": 48,
+    "width": 212,
+    "height": 212,
+    "sha256": "eea9d625ff5b8985443b6a00ecd71d0c855868a1e1f32797b78995697bbcd870"
+  }
 }

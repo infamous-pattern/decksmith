@@ -3,8 +3,17 @@ import json
 import os
 import re
 import stat
+import urllib.error
 import urllib.request
 from urllib.parse import urlsplit
+
+from homebridge_status import BRIDGE_LABELS, DISCOVERY_LABELS
+
+
+def validate_status(data):
+    for key, labels in (('bridge_status', BRIDGE_LABELS), ('discovery_status', DISCOVERY_LABELS)):
+        if key in data and (not isinstance(data[key], str) or data[key] not in labels):
+            raise ValueError('Invalid Homebridge observation')
 
 
 class NoRedirect(urllib.request.HTTPRedirectHandler):
@@ -54,6 +63,7 @@ class LabClient:
             if type(data.get('ok')) is not bool:
                 raise ValueError('Invalid command result')
             return data
+        validate_status(data)
         if 'connection' in data:
             if data['connection'] not in ('not_configured','connected','disabled','connecting','disconnected','device_unavailable','unconfirmed','authentication_required','settings_error'):raise ValueError('Invalid connection status')
             if type(data.get('enabled')) is not bool or type(data.get('device_count')) is not int or not 0<=data['device_count']<=256:raise ValueError('Invalid connection metadata')
@@ -93,16 +103,58 @@ class LabClient:
         if type(result.get('ok')) is not bool:raise ValueError('Invalid setup reply')
         return result
 
-    def catalog(self):
+    def catalog(self, accessory_id=None):
         self.reload()
-        with self.opener.open(urllib.request.Request(self.url+'/catalog',headers={'X-Lab-Token':self.token}),timeout=3) as response:
-            raw=response.read(524289)
-        if len(raw)>524288:raise ValueError('Catalogue too large')
-        data=json.loads(raw)
-        if not isinstance(data,dict) or type(data.get('available')) is not bool or not isinstance(data.get('items'),list) or len(data['items'])>256:raise ValueError('Invalid catalogue')
+        if accessory_id is not None and not re.fullmatch(r'[0-9a-f]{64}', accessory_id):
+            raise ValueError('Invalid accessory identity')
+        path = '/catalog'
+        if accessory_id is not None:
+            try:
+                return self._catalog(path + '?accessory=' + accessory_id, accessory_id)
+            except urllib.error.HTTPError as error:
+                error.close()
+                if error.code != 404:
+                    raise
+                # Earlier companions only support the unqualified catalogue.
+        return self._catalog(path, None)
+
+    def _catalog(self, path, accessory_id):
+        with self.opener.open(urllib.request.Request(self.url+path, headers={'X-Lab-Token':self.token}), timeout=3) as response:
+            raw = response.read(524289)
+        if len(raw) > 524288:
+            raise ValueError('Catalogue too large')
+        data = json.loads(raw)
+        if (not isinstance(data, dict) or type(data.get('available')) is not bool
+                or not isinstance(data.get('items'), list) or len(data['items']) > 256
+                or ('complete' in data and type(data['complete']) is not bool)):
+            raise ValueError('Invalid catalogue')
+        validate_status(data)
         for item in data['items']:
-            if not isinstance(item,dict) or not isinstance(item.get('id'),str) or not re.fullmatch('[0-9a-f]{64}',item['id']):raise ValueError('Invalid accessory identity')
-            for key in ('name','kind','icon'):
-                if not isinstance(item.get(key),str) or len(item[key])>128:raise ValueError('Invalid accessory description')
-            if not isinstance(item.get('operations'),list) or any(x not in ('toggle','on','off','level','status') for x in item['operations']):raise ValueError('Invalid capability')
+            self._validate_accessory(item)
+        if 'saved_accessory' in data:
+            result = data['saved_accessory']
+            if (not data['available'] or accessory_id is None or not isinstance(result, dict)
+                    or result.get('id') != accessory_id
+                    or result.get('status') not in ('available', 'missing', 'ambiguous', 'unsupported')):
+                raise ValueError('Invalid saved accessory observation')
+            if result['status'] == 'available':
+                item = result.get('item')
+                self._validate_accessory(item)
+                if item['id'] != accessory_id or item.get('ambiguous'):
+                    raise ValueError('Invalid saved accessory identity')
+            elif 'item' in result:
+                raise ValueError('Unexpected saved accessory description')
         return data
+
+    @staticmethod
+    def _validate_accessory(item):
+        if (not isinstance(item, dict) or not isinstance(item.get('id'), str)
+                or not re.fullmatch('[0-9a-f]{64}', item['id'])):
+            raise ValueError('Invalid accessory identity')
+        for key in ('name', 'kind', 'icon'):
+            if not isinstance(item.get(key), str) or len(item[key]) > 128:
+                raise ValueError('Invalid accessory description')
+        if (not isinstance(item.get('operations'), list)
+                or any(op not in ('toggle', 'on', 'off', 'level', 'status') for op in item['operations'])
+                or ('ambiguous' in item and type(item['ambiguous']) is not bool)):
+            raise ValueError('Invalid capability')

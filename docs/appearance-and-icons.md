@@ -1,10 +1,8 @@
 # Appearance presets and local icons
 
-Implemented September 14, 2026 for the current Stream Deck + development build.
-
 ## Themes and defaults
 
-Open **Edit layout → Theme**. Choose **Maker’s Mark**, **Dark**, **Light**, or
+Open **Pages → Layout appearance → Themes and defaults**. Choose **Maker’s Mark**, **Dark**, **Light**, or
 **High Contrast**, then adjust shared font, text size, colors, key-label position
 and backing. Sans, Serif and Monospace use bundled Liberation Bold fonts; text
 still fits the available control area. These presets style device content, not
@@ -30,10 +28,14 @@ Shared icon size is available in Theme defaults, and Reset to theme restores
 that inherited value (100% when no shared override exists). Existing unthemed,
 non-library images retain their original appearance until scaling or a theme is
 chosen. Scaling changes rendering only; original selected image data is retained.
- Dial Appearance provides font, size, text color and background.
+Dial Appearance provides font, size, text color and background.
 Dial appearance follows the existing shared-default/page-override selection.
-Changes participate in Undo, Redo and Discard changes. **Done** closes the theme
-settings; **Save and Apply** sends the draft to the physical device.
+Changes participate in Undo, Redo and Discard. **Save and Apply** sends the
+draft to the selected Deck.
+
+To update several keys on the current page, open **Studio tools → Style keys**.
+Select the keys and the appearance fields to change. Studio adds the style
+changes to that Deck's draft as one undoable edit.
 
 The key and touch-strip previews use the same Rust renderer as the device.
 Theme changes do not change audio levels, mute state, routing or action assignments.

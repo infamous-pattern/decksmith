@@ -1,5 +1,8 @@
 # Release authenticity and candidate preparation
 
+For the published V2 OpenPGP download sets, see [Install Decksmith V2](v2-verified-installation.md).
+The hosted build-attestation workflow is described below.
+
 The manually started **Verified release candidate** workflow builds a new Fedora
 44 x86_64 bundle from the sanitized GitHub `main` source. It runs Rust quality and
 dependency checks, installer/security tests and Studio model tests before staging
@@ -141,3 +144,17 @@ Ubuntu 26.04 uses its own pinned workflow and archive identity. See the
 helper requires `--target ubuntu2604` and rejects mismatched distribution,
 archive/source/target identity or signing provenance. Fedora remains the default
 verification target; no existing release files are modified.
+
+
+## Experimental portable Linux candidate
+
+The portable x86_64 workflow builds on a pinned Debian 12 baseline. The Debian
+baseline describes the build environment. Qualify the installed runtime on each
+advertised desktop. The experimental VM targets are Arch Linux, Omarchy, and
+openSUSE Tumbleweed. Use the exact tested archive and record desktop feature
+limits alongside each release.
+
+Use the matching archive and companions from one reviewed release and select
+`--target portablelinux` with the verified installation helper. Install the
+distribution's runtime dependencies first. The portable download uses the
+manual verification path while one-command installation is qualified separately.

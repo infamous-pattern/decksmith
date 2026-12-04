@@ -7,12 +7,13 @@ The original Fedora V1, Debian and Ubuntu downloads retain the classic display.
 
 ## Touch-strip styles
 
-Choose a dial's **Appearance → Touch-strip style** in Keys & Dials. The updated
-build defaults existing audio and device-brightness dials to **Dual-arc
-gauge** without rewriting saved assignments. **Classic bar** remains available
-per dial, including shared defaults and page overrides.
+Select an audio or brightness dial in **Keys & Dials** and choose a style in
+**Display**. The preview shows that dial’s portion of the rendered touch strip
+with the latest available readings. **Save and Apply** sends the draft style to
+the Deck. **Dual-arc** is the default, and **Classic bar** is available per dial
+as a shared setting or a page override.
 
-The current development build also offers **Single-arc meter** for audio targets.
+**Single-arc** offers a separate display option for audio targets.
 It shows one wider left-hand arc of measured audio activity, with the configured
 volume percentage on its right and no second volume arc or pointer. Existing turn/press actions, target selections and labels
 stay unchanged. Microphone Live and Muted status uses the same right-hand column as Dual-arc;

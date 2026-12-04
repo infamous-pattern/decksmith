@@ -1,10 +1,73 @@
 # Interface tour
 
+## Redesigned Studio
 
-The current native GTK4/libadwaita interface follows your GNOME light or dark
-appearance. These screenshots show the development build with a demonstration
-layout; device artwork and control assignments are customizable. Every tab keeps
-its controls on the left and the device preview on the right.
+These screenshots show the development Studio with sample layouts for a
+Stream Deck Plus and an MK.2. [Open the Studio User Guide.](USER_GUIDE.md)
+
+### Edit a key or dial
+
+**Keys & Dials** shows the full Deck beside the selected control’s settings.
+For an audio dial, choose **Dual-arc**, **Single-arc** or **Classic bar** and
+check the result in the touch-strip preview.
+
+![Stream Deck Plus with Dial 1 selected and three display choices beside its touch-strip preview](images/decksmith-studio-keys-and-dials.png)
+
+At narrower widths the sidebar collapses to icons. **Home** shows connection
+and background control settings for the selected Deck.
+
+![Home in a narrow window with a compact icon sidebar, Edit controls and device settings](images/decksmith-studio-home-compact.png)
+
+### Find a control
+
+Press **Ctrl+K** or click the magnifier to open **Find Anything**. Search by
+label, action, target, page or Deck. Select a result to open its workspace.
+**Locate on Deck** highlights its position in the Studio preview.
+
+![Find Anything showing matches for volume on Home and Work pages](images/decksmith-studio-find-anything.png)
+
+![The matching dial and touch-strip section outlined in the on-screen Stream Deck Plus](images/decksmith-studio-locate-on-deck.png)
+
+### Transfer keys and review changes
+
+The grid icon opens **All Decks**. To copy one key, drag it onto a destination
+key or select both positions and choose **Copy key**. Choose **Fit page** to
+place several keys from one page onto a page on another Deck.
+
+![All Decks with a page selector and key grid for each Deck and Fit page available](images/decksmith-studio-all-decks.png)
+
+Choose **From page** and **To page**, then **Choose placement**. When fitting a
+larger page onto the Plus, move overflow into available positions or choose
+**Leave unplaced**.
+
+![Choose pages to fit with MK.2 Home as the source and Stream Deck Plus Home as the destination](images/decksmith-studio-fit-choose-pages.png)
+
+![Placement list with one key assigned to a Plus slot and the remaining keys set to Leave unplaced](images/decksmith-studio-fit-placement.png)
+
+Choose **Review placement** to see replacements and skipped keys. **Stage copy**
+puts the reviewed changes into the destination draft.
+
+![Review page fit shows the destination replacement and the keys that will remain unplaced](images/decksmith-studio-fit-review.png)
+
+Open **Studio tools → Review changes** to see which Decks have drafts.
+Select the destination in Studio and choose **Save and Apply** when ready.
+[Follow the transfer walkthrough.](USER_GUIDE.md#work-across-decks)
+
+![Review changes lists one draft key on Stream Deck Plus with Save and Apply this Deck available](images/decksmith-studio-draft-review.png)
+
+### Set up live controls
+
+- **System monitors** use the same key editor. Choose a metric, set the source
+  when asked, and pick a number, line graph, or histogram. [Set up a monitor](system-monitors.md)
+- **Display controls** let a key or Plus dial adjust brightness, Night Light
+  warmth, or zoom when GNOME exposes that capability. [Choose a display target](display-controls.md)
+- **Homebridge** separates bridge, discovery, and accessory status. Review a
+  compatible replacement from the affected control. [Rebind an accessory](openhomeb-runtime.md#replace-a-missing-accessory-in-studio)
+
+## Earlier interface captures
+
+The screenshots below use demonstration layouts from earlier development
+builds. Their labels and panel placement reflect those builds.
 
 The editor includes 14 bundled font choices: Sans, Serif, Monospace, Roboto,
 Open Sans, Lato, Montserrat, Oswald, Raleway, Poppins, Nunito, Merriweather,
@@ -39,27 +102,17 @@ editor leaves background controls running.
 
 ![Decksmith dial editor with audio assignment and touch-strip preview](images/decksmith-dials.png?v=e5c77595d635)
 
-[View the About page](images/decksmith-about.png?v=9f9747314fbe). The **Plugins** tab is a
-roadmap page when the experimental integration is not installed; general plugin
-support targets **V1.5**. With the managed
-[OpenHomeB companion](openhomeb-runtime.md), it provides inline Homebridge
-connection settings and follows Decksmith startup and shutdown. The screenshot
-uses demonstration connection data. Capability-based accessory assignment is available in Keys & Dials; general
-plugin installation and marketplace browsing remain planned.
-[View the Plugins page](images/decksmith-plugins.png?v=aa258fd1616f).
+[View the earlier About page](images/decksmith-about.png?v=9f9747314fbe) or
+[earlier Plugins page](images/decksmith-plugins.png?v=aa258fd1616f).
 
-The experimental Homebridge integration supports inline server/account setup in
-**Plugins → Connection setup**. Password storage requires GNOME Keyring (Secret
-Service) and `secret-tool`, supplied by Fedora’s `libsecret` package. Two-factor
-codes are not saved; a new code may be needed after restart or session expiry.
-See [Homebridge setup and recovery](openhomeb-runtime.md).
+In the redesigned Studio, **Plugins → Connection setup** manages the
+experimental Homebridge connection. Assign compatible accessories in **Keys &
+Dials**. [See Homebridge setup and recovery.](openhomeb-runtime.md)
 
 ## Touch-strip gauge previews
 
-These static examples use demonstration values from the physical device's shared
-renderer. Dual-arc gauges are available in the development build and published
-COSMIC preview; Single-arc meter is development-only. Original Fedora V1,
-Debian and Ubuntu packages retain the classic display. See [live meters](audio-meters.md).
+These static examples show sample values from the renderer shared by Studio
+and the physical Deck. See [live meters and release availability](audio-meters.md).
 
 ![Dual-arc volume and audio-activity gauges](images/decksmith-dial-gauges.png?v=0b74777f09e5)
 

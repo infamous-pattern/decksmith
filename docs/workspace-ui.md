@@ -1,23 +1,65 @@
-# Native workspace interface — September 17, 2026
+# Studio workspace behavior
 
-The approved four-section concept is implemented in GTK/libadwaita. Home retains
-background controls, login startup, Auto-Lock, saved-layout selection, brightness,
-automatic-page status and live feedback. Pages manages page names, ordering,
-defaults and application assignments. Keys & Dials edits the same draft and uses
-the physical renderer for key and touch-strip images. About includes the original
-Maker’s Mark, license, guide, Gitea source and support link.
+## Studio workspace update — December 3, 2026
 
-Subtle blue, green, peach and lavender surfaces distinguish the four sections;
-GNOME determines light/dark appearance, typography and accent color. The shared
-header and navigation remain in place. Home and Keys reuse one device preview,
-not separate rendering workers. Narrow desktop windows stack settings vertically.
+Keys & Dials owns the full deck preview, and preview polling pauses on the
+other sections. Home and Plugins show the active page in a compact Deck
+summary with an **Edit controls** shortcut. Studio retains independent drafts for each Deck and keeps the selected control
+while you move between sections.
+In compact windows, an icon sidebar leaves more room for the settings panel.
+The icons retain accessible names, tooltips and Alt+1 through Alt+5 shortcuts.
+
+Keys & Dials puts the device preview on the left and the selected control’s
+settings on the right. **Assign a control** searches actions and built-in
+monitors in one picker. The **Assign monitor** shortcut on Plugins opens that
+picker filtered to monitors. The header distinguishes draft changes, a saved
+layout and a saved layout confirmed on the connected device.
+
+The native GTK/libadwaita workspace has five sections. Home shows connection,
+background controls, login startup, Auto-Lock and brightness. Pages manages
+page order, defaults, application rules and layout appearance. Keys & Dials
+edits keys, dials and the touch strip with the shared device renderer. Plugins
+offers built-in monitors and Homebridge setup. About shows the installed release
+and opens the bundled guide.
+
+Neutral workspace surfaces distinguish the Deck preview from its settings.
+GNOME determines light/dark appearance, typography and the navigation accent.
+
+**Find Anything** (Ctrl+K) searches the active draft, drafts retained for other
+Decks, and saved profiles. Opening a result switches Studio to that Deck and
+shows the matching page and control in **Keys & Dials**. **Locate on Deck** brings
+the selected control into view and briefly outlines it in the Deck preview.
+
+## Multiple Decks and draft tools
+
+**All Decks** shows a page grid for each available saved profile and its draft
+state. Copy key accepts a drag or a source and destination selection.
+**Fit page** opens a page chooser as soon as Studio has two profiles. The same
+dialog shows page selection, key placement and review. Review lists occupied
+destination slots and keys that could not be placed. **Cancel** returns to
+placement with the choices retained.
+
+A copy stages changes on the destination profile. Page fitting creates one
+undo step. Page-navigation assignments transfer when the linked page has a
+unique matching name on the destination. Studio checks the destination
+layout against the one shown in review before staging.
+
+**Review changes** shows layout drafts across Decks. **Save and Apply** writes
+the selected Deck’s layout. A switched or disconnected Deck retains its own
+draft, and a disconnected profile cannot be applied until the device is ready.
+
+**Studio tools** also provides bulk key appearance, single-key history and
+restore, saved controls on live pages, automatic-page inspection, reuse of a
+binding target and simulated layout rehearsal. See the
+[User Guide](USER_GUIDE.md#inspect-and-review-edits) for the commands.
 
 ## Interaction contract
 
-- Choosing a preview key, dial or touch region selects it for editing. It does not
-  execute its action. **Test action** explicitly runs a saved key action or dial
-  press through the daemon. Save edits and select the corresponding device page
-  first. Push to talk remains a physical hold/release test, never a latched click.
+- A single click on a preview key, dial or touch region selects it for editing.
+  Double-click a saved **Open application** key to launch its app. **Test Action**
+  sends a saved key action or dial press through the daemon. Save edits and
+  select the corresponding device page first. Test push to talk with a hold and
+  release on the physical key.
 - Test requests validate the saved layout, page, connection, display readiness and
   lock epoch on the device worker. They do not overwrite physical held-input state.
 - Drafts, selections, page assignments and history survive section navigation.
@@ -31,9 +73,10 @@ not separate rendering workers. Narrow desktop windows stack settings vertically
   layout if the service is stopped; restart controls to Save and Apply.
 - Transparent label background exposes the underlying artwork. Transparent key
   background means the page color; the physical LCD remains opaque.
-- Choose Device identifies the current Stream Deck + and connection status. Full
-  independent multi-device sessions and per-device drafts remain a later milestone;
-  this release does not simulate additional devices.
+- The device chooser identifies the selected Deck and its connection state.
+  Opening a different Deck or a search result changes the editor selection.
+  Physical page navigation and automatic application rules stay scoped to
+  each Deck.
 
 ## Performance and validation
 
@@ -44,12 +87,12 @@ textures, and failed preview requests back off. CSS is rebuilt only when needed.
 Older undo snapshots use lossless compression with a combined 8 MiB budget and
 50-step caps. Artwork and navigation references round-trip through history.
 
-Checks include Python model/preview/history tests, Rust workspace tests, strict
-Clippy, a private-bus VirtualDeck TestControl check, and native four-section GTK
-checks at 1280×860 and 1024×768 in light/dark appearance. The checks cover
-draft retention, selection, history and disconnected-state editing. Native
-checks (`check_workspace_gtk.py`). The native test uses fake writes; `--render`
-optionally asks the running daemon only for read-only preview images.
+The chooser build `1.5.2-75d76c381285` passed on the maintainer’s two
+physical Decks and across the 12-VM AI-server matrix. The native workflow
+check covers cross-Deck drafts, chooser activation, cancellation, staging
+and undo history.
+
+### Earlier development measurements
 
 On this workstation, a short native Cairo-renderer check measured 168,812 KiB RSS
 (~165 MiB), 0.13% of one CPU core while idle on About, and zero hidden-preview
@@ -58,13 +101,13 @@ had a 3.75 ms median / 3.86 ms p95 checkpoint time and used 1,921,424 compressed
 history bytes. These are development samples, not V1 resource guarantees or a
 long-running leak certification. Visible audio meters intentionally refresh.
 
-Before V1: sustained live-meter profiling, large-layout stress, accessibility and
-screen-reader review, minimum-window/high-DPI acceptance, additional hardware,
-and broader GNOME/desktop integration certification remain release work.
+That early checkpoint identified sustained live-meter profiling, large-layout
+stress, screen-reader review, minimum-window and high-DPI acceptance, and
+broader platform and hardware validation as work for future qualifications.
 
 ### Workspace refinements
 
-Selecting an Open application target fills the label with its application name (fitted to the current 24-character device label limit). Edit Label afterward to customize it. Layout appearance controls live under Pages settings; themes remain shared across pages. Test action appears above the selected control editor.
+Selecting an Open application target fills the label with its application name (fitted to the current 24-character device label limit). Edit Label afterward to customize it. Layout appearance controls live under Pages settings; themes remain shared across pages. **Test Action** appears above the selected control editor.
 
 The GNOME menu offers Quit Decksmith: it prompts for unsaved edits, then closes the window and stops background controls. Keep editing cancels quitting. Start at login is unchanged. Closing only the window still leaves controls running. GNOME extension updates may require a new sign-in.
 
@@ -82,9 +125,9 @@ Key buttons use a fixed-size GTK layout manager so changing child content cannot
 
 September 17 user acceptance: switching between keys and dials no longer shifts the content, and Refresh application icon works correctly. The installed interface checkpoint is `0.1.0-f0ae15327cb2`. Native wide/compact geometry checks and application-artwork round-trip/rendering checks passed. Sustained performance and broader accessibility/recovery certification remain future validation.
 
-## Consistent columns — September 22
+## Previous consistent-columns checkpoint — September 22
 
-All five sections now share one persistent device preview on the right, with
+At this checkpoint, all five sections shared one persistent device preview on the right, with
 settings or information on the left. Page selection stays above the preview;
 clicking a key or dial opens its editor. The preview is not duplicated or moved
 between tabs. Smaller windows reduce key-preview dimensions at the existing

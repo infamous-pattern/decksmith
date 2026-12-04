@@ -137,6 +137,20 @@ class DebianCandidateAdmission(CandidateAdmission):
             CANDIDATE.prepare(self.archive, self.output, SOURCE, target='debian13')
         self.assertFalse(self.output.exists())
 
+    def test_portable_archive_requires_its_debian_12_baseline(self):
+        self.manifest['tested_distribution'] = 'Debian 13'
+        self.write_bundle()
+        with self.assertRaises(ValueError):
+            CANDIDATE.prepare(self.archive, self.output, SOURCE, target='portablelinux')
+        self.manifest['tested_distribution'] = 'Debian 12'
+        self.write_bundle()
+        CANDIDATE.prepare(self.archive, self.output, SOURCE, target='portablelinux')
+        portable = self.output / 'decksmith-portable-linux-x86_64.tar.gz'
+        self.assertEqual(portable.read_bytes(), self.archive.read_bytes())
+        metadata = json.loads((self.output / 'candidate.json').read_text())
+        self.assertEqual(metadata['target'], 'portablelinux')
+        self.assertIn(portable.name, metadata['files'])
+
 
 class UbuntuCandidateAdmission(CandidateAdmission):
     def test_ubuntu_requires_explicit_target_and_preserves_all_downloads(self):

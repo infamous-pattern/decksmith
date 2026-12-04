@@ -29,6 +29,7 @@ pub struct Page {
     pub meters: BTreeSet<String>,
     pub system: BTreeSet<String>,
     pub homebridge: bool,
+    pub monitors: crate::system_monitors::Subscriptions,
 }
 impl Page {
     pub fn action(&mut self, action: Action) {
@@ -41,6 +42,10 @@ impl Page {
             }
             Action::System { command } => {
                 self.system.insert(command);
+            }
+            action @ Action::Display { .. } => {
+                self.system
+                    .extend(crate::display_actions::status_key(&action));
             }
             Action::Plugin { .. } => {
                 self.homebridge = true;
@@ -81,6 +86,39 @@ impl Plan {
             })
             .collect()
     }
+    pub fn active_monitors(
+        &self,
+        sessions: &[decksmith_device::manager::SessionStatus],
+    ) -> crate::system_monitors::DeviceSubscriptions {
+        sessions
+            .iter()
+            .filter(|s| s.connected)
+            .filter_map(|s| {
+                let page = self.pages.get(&s.id)?.get(usize::from(s.page?))?;
+                (!page.monitors.is_empty()).then(|| (s.id, (s.connection, page.monitors.clone())))
+            })
+            .collect()
+    }
+
+    pub fn active_system(
+        &self,
+        sessions: &[decksmith_device::manager::SessionStatus],
+    ) -> Vec<String> {
+        let display: BTreeSet<_> = sessions
+            .iter()
+            .filter(|session| session.connected)
+            .filter_map(|session| self.pages.get(&session.id)?.get(usize::from(session.page?)))
+            .flat_map(|page| page.system.iter())
+            .filter(|key| crate::display_actions::valid_status(key))
+            .cloned()
+            .collect();
+        self.system
+            .iter()
+            .cloned()
+            .chain(display.into_iter().take(32))
+            .collect()
+    }
+
     pub fn from_catalog(catalog: &Catalog) -> Result<Self, &'static str> {
         let mut plan = Self::default();
         let mut audio = BTreeSet::new();
@@ -102,7 +140,10 @@ impl Plan {
         }
         plan.audio = audio.into_iter().collect();
         plan.media = media.into_iter().collect();
-        plan.system = system.into_iter().collect();
+        plan.system = system
+            .into_iter()
+            .filter(|key| !crate::display_actions::valid_status(key))
+            .collect();
         Ok(plan)
     }
 }

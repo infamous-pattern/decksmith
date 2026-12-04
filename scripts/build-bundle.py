@@ -2,11 +2,33 @@
 """Build a versioned native Linux runtime; never installs or changes services."""
 import argparse,json,os,shlex,shutil,subprocess,tempfile
 from pathlib import Path
-from package_io import digest,tree_files,write_archive,atomic
+from package_io import LIMIT, MAX_FILES, atomic, digest, safe_name, write_archive
 from localization import compiled_catalogs
 from project_version import application_version
 from build_platform import bundle_platform
 ROOT=Path(__file__).resolve().parents[1]
+
+
+def add_runtime_files(files, root):
+    """Include only the declared files and fail if a required input is missing."""
+    total = sum(map(len, files.values()))
+    for line in (root / 'packaging/runtime-files.txt').read_text(encoding='utf-8').splitlines():
+        name = line.strip()
+        if not name or name.startswith('#'):
+            continue
+        path = root / safe_name(name)
+        if name in files or name == 'release.json':
+            raise ValueError(f'Duplicate runtime file: {name}')
+        if not path.is_file() or path.resolve() != path:
+            raise ValueError(f'Expected a regular runtime file: {name}')
+        with path.open('rb') as source:
+            data = source.read(LIMIT - total + 1)
+        total += len(data)
+        if total > LIMIT or len(files) >= MAX_FILES:
+            raise ValueError('Runtime bundle exceeds the package limits')
+        files[name] = data
+
+
 def build(output,binaries=None):
     version=application_version(ROOT)
     environment=bundle_platform()
@@ -29,12 +51,7 @@ def build(output,binaries=None):
             data=path.read_bytes()
             if str(Path.home()).encode() in data:raise ValueError('Binary contains the build user home path; rebuild with path remapping.')
             files['bin/'+name]=data
-    for folder in ('apps/decksmith-studio','scripts','assets','brand','config','packaging','docs','extensions','plugins'):
-        for name,data in tree_files(ROOT/folder).items():
-            p=Path(name)
-            if '__pycache__' in p.parts or p.name.startswith(('test_','check_')) or p.suffix=='.pyc':continue
-            files[folder+'/'+name]=data
-    for name in ('README.md','LICENSE'):files[name]=(ROOT/name).read_bytes()
+    add_runtime_files(files, ROOT)
     source=subprocess.check_output(['git','rev-parse','HEAD'],cwd=ROOT,text=True).strip()
     dirty=bool(subprocess.check_output(['git','status','--porcelain'],cwd=ROOT,text=True).strip())
     hashes={name:digest(data) for name,data in files.items()}

@@ -53,6 +53,23 @@ class NativeBundleTests(unittest.TestCase):
                 BUILDER.build(destination, Path(temporary) / 'fedora-binaries')
             self.assertFalse(destination.exists())
 
+    def test_runtime_files_exclude_files_outside_the_list(self):
+        with tempfile.TemporaryDirectory() as temporary:
+            root = Path(temporary).resolve()
+            (root / 'packaging').mkdir()
+            (root / 'packaging/runtime-files.txt').write_text('# Required guide\nREADME.md\n')
+            (root / 'README.md').write_bytes(b'guide')
+            (root / 'local-notes.txt').write_bytes(b'unlisted')
+            files = {'bin/decksmithd': b'binary'}
+            BUILDER.add_runtime_files(files, root)
+            self.assertEqual(files, {'bin/decksmithd': b'binary', 'README.md': b'guide'})
+            (root / 'README.md').rename(root / 'guide.md')
+            with self.assertRaisesRegex(ValueError, 'Expected a regular runtime file: README.md'):
+                BUILDER.add_runtime_files({}, root)
+            (root / 'README.md').symlink_to('guide.md')
+            with self.assertRaisesRegex(ValueError, 'Expected a regular runtime file: README.md'):
+                BUILDER.add_runtime_files({}, root)
+
     def test_runtime_hints_use_the_distribution_package_names(self):
         for distribution in ('debian', 'ubuntu'):
             with self.environment(distribution, '13'):

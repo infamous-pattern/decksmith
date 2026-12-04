@@ -1,6 +1,7 @@
 """Homebridge connection manager. One worker; poll only while visible."""
 from concurrent.futures import ThreadPoolExecutor
 from gi.repository import Adw,Gtk,GLib
+from homebridge_status import connection_labels
 from i18n import gettext as tr
 from plugin_lab_client import LabClient
 
@@ -17,7 +18,7 @@ STATUS={
 }
 
 class PluginLabPage(Gtk.ScrolledWindow):
- def __init__(self,connection_file):
+ def __init__(self,connection_file,overview=None):
   super().__init__(hscrollbar_policy=Gtk.PolicyType.NEVER)
   self.add_css_class('section-plugins');self.pool=ThreadPoolExecutor(max_workers=1,thread_name_prefix='homebridge-manager')
   self.pending=False;self.setup_pending=False;self.closed=False;self.timer=None;self.state=None;self.client=None;self.path=connection_file
@@ -26,9 +27,12 @@ class PluginLabPage(Gtk.ScrolledWindow):
   for edge in ('top','bottom','start','end'):getattr(box,'set_margin_'+edge)(22)
   clamp.set_child(box)
   heading=Gtk.Label(label=tr('Plugins'),xalign=0);heading.add_css_class('title-1');box.append(heading)
+  if overview is not None:box.append(overview)
   group=Adw.PreferencesGroup(title=tr('Homebridge'),description=tr('OpenHomeB · Experimental integration'));box.append(group)
   self.server=Adw.ActionRow(title=tr('Server'),subtitle=tr('Waiting for connection…'));group.add(self.server)
-  self.health=Adw.ActionRow(title=tr('Connection'),subtitle=tr('Checking…'));group.add(self.health)
+  self.health=Adw.ActionRow(title=tr('Control status'),subtitle=tr('Checking…'));group.add(self.health)
+  self.bridge_status=Adw.ActionRow(title=tr('Bridge reachability'),subtitle=tr('Unknown'));group.add(self.bridge_status)
+  self.discovery_status=Adw.ActionRow(title=tr('Accessory discovery'),subtitle=tr('Waiting for discovery'));group.add(self.discovery_status)
   self.count=Adw.ActionRow(title=tr('Discovered functions'),subtitle='—');group.add(self.count)
   self.enabled_row=Adw.ActionRow(title=tr('Homebridge integration'),subtitle=tr('Disabling preserves every key and dial assignment.'));self.enabled_row.set_subtitle_lines(0);group.add(self.enabled_row)
   self.toggle=Gtk.Button(label=tr('Enable'),valign=Gtk.Align.CENTER);self.toggle.connect('clicked',self.toggle_clicked);self.enabled_row.add_suffix(self.toggle)
@@ -158,6 +162,8 @@ class PluginLabPage(Gtk.ScrolledWindow):
  def complete(self,value):
   if self.closed:return GLib.SOURCE_REMOVE
   self.pending=False;self.state=value
+  bridge,discovery=connection_labels(value)
+  self.bridge_status.set_subtitle(bridge);self.discovery_status.set_subtitle(discovery)
   if value is None or not value['busy']:self.setup_pending=False
   if value is None:
    self.health.set_subtitle(tr('Background connection unavailable'));self.count.set_subtitle('—')

@@ -2,6 +2,7 @@
 from concurrent.futures import ThreadPoolExecutor
 from time import monotonic
 from gi.repository import Gtk, Gdk, GLib
+from profile_client import preview_frame
 
 class TouchPicture(Gtk.Picture):
     def do_measure(self,orientation,for_size):
@@ -14,6 +15,7 @@ class TouchPreview(Gtk.Overlay):
         super().__init__()
         self.retry_after=0.;self.call=call;self.desired=None;self.revision=0;self.busy=False
         self.closed=False;self.rgb=None;self.mode=None;self.rendered_revision=None;self.invalid=False
+        self.frame_token = ''
         self.pool=ThreadPoolExecutor(max_workers=1)
         self.picture=TouchPicture(can_shrink=True,content_fit=Gtk.ContentFit.FILL)
         self.picture.set_size_request(0,52)
@@ -28,14 +30,17 @@ class TouchPreview(Gtk.Overlay):
     def rebind(self,call):
         self.call=call;self.desired=None;self.revision+=1
         self.rgb=None;self.rendered_revision=None;self.mode=None
+        self.frame_token = ''
         self.picture.set_paintable(None)
         self.message.set_text('Loading selected device…');self.message.set_visible(True)
+        self.note.set_text('Touch strip · loading selected device')
 
     def request(self,payload,page):
         self.invalid=False
         desired=(payload,page)
         if desired!=self.desired:
             self.desired=desired;self.revision+=1
+            self.frame_token = ''
             self.note.set_text('Updating touch-strip preview…')
 
     def invalidate(self):
@@ -53,7 +58,7 @@ class TouchPreview(Gtk.Overlay):
         if monotonic()<getattr(self,"retry_after",0.) or self.busy or self.desired is None or not self.get_mapped():return True
         revision=self.revision;payload,page=self.desired
         self.busy=True
-        future=self.pool.submit(self.call,'PreviewTouch',GLib.Variant('(sy)',(payload,page)))
+        future=self.pool.submit(preview_frame, self.call, payload, page, True, self.frame_token)
         future.add_done_callback(lambda result:GLib.idle_add(self.finish,result,revision))
         return True
 
@@ -61,17 +66,20 @@ class TouchPreview(Gtk.Overlay):
         self.busy=False
         if self.closed or revision!=self.revision:return False
         try:
-            rgb,mode=future.result();rgb=bytes(rgb)
-            if len(rgb)!=800*100*3:raise ValueError('Invalid touch image')
-            if rgb!=self.rgb:
+            rgb,mode,token=future.result();rgb=bytes(rgb)
+            unchanged = not rgb and bool(token) and token == self.frame_token and self.rgb is not None
+            if not unchanged and len(rgb)!=800*100*3:raise ValueError('Invalid touch image')
+            if not unchanged and rgb!=self.rgb:
                 self.picture.set_paintable(Gdk.MemoryTexture.new(800,100,Gdk.MemoryFormat.R8G8B8,GLib.Bytes.new(rgb),800*3))
                 self.rgb=rgb
             self.mode=mode;self.rendered_revision=revision;self.message.set_visible(False)
+            self.frame_token = token
             self.note.set_text('Touch strip · last valid layout; complete the invalid field' if self.invalid else {'live':'Touch strip · current image sent to device',
                 'draft':'Touch strip · draft rendered with current device state',
                 'draft-missing-target':'Touch strip · draft preview; new audio targets show -- until applied',
                 'offline':'Touch strip · device disconnected; live values unavailable'}.get(mode,'Touch strip · rendered preview'))
         except Exception:
+            self.frame_token = ''
             self.retry_after=monotonic()+3.
             # Preserve the last texture through a transient request failure,
             # but never present it as a current measurement. Polling retries.

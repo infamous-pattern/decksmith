@@ -363,7 +363,14 @@ mod tests {
                     .next()
                     .and_then(|tail| tail.split_whitespace().next())
                     .is_some_and(|state| matches!(state, "Z" | "X")),
-                Err(error) if error.kind() == std::io::ErrorKind::NotFound => true,
+                // A task that exits between opening and reading its proc entry
+                // can return ESRCH instead of ENOENT.
+                Err(error)
+                    if error.kind() == std::io::ErrorKind::NotFound
+                        || error.raw_os_error() == Some(libc::ESRCH) =>
+                {
+                    true
+                }
                 Err(error) => panic!("cannot verify command cleanup: {error}"),
             };
             if dead {

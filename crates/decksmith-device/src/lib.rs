@@ -122,6 +122,16 @@ pub trait DeckDevice {
         }
         Ok(())
     }
+    /// Queue a frame whose marked keys only display information. Once the
+    /// page is painted these keys may refresh without disabling active controls.
+    fn queue_frame_with_display_keys(
+        &mut self,
+        keys: &[u8],
+        touch: Option<&[u8]>,
+        _display_keys: u16,
+    ) -> Result<(), DeviceError> {
+        self.queue_frame(keys, touch)
+    }
     /// Fence pending adapter output and require a new actual input-drain probe.
     fn invalidate_outputs(&mut self) {}
     fn input_drained(&self) -> bool {

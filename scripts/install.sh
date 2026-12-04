@@ -91,6 +91,8 @@ TARGETS = {
                    REPOSITORY + '/.github/workflows/ubuntu-candidate.yml'),
     'popos2404': ('Ubuntu 24.04', 'decksmith-popos2404-x86_64.tar.gz',
                   REPOSITORY + '/.github/workflows/popos-candidate.yml'),
+    'portablelinux': ('Debian 12', 'decksmith-portable-linux-x86_64.tar.gz',
+                      REPOSITORY + '/.github/workflows/portable-candidate.yml'),
 }
 
 

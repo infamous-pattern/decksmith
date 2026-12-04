@@ -79,6 +79,7 @@ impl Backend for System {
     fn execute(&mut self, action: Action) -> Result<(), &'static str> {
         match &action {
             Action::System { command } => self.system.execute(command),
+            Action::Display { .. } => self.system.execute_display(&action),
             Action::AudioAdjust { .. } | Action::AudioMute { .. } | Action::AudioSelect { .. } => {
                 self.audio.execute(&action)
             }

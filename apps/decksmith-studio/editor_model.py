@@ -5,6 +5,25 @@ import zlib
 from time import monotonic
 from urllib.parse import urlsplit
 
+def copied_key(stored, destination, source_pages, pages):
+    key = deepcopy(stored)
+    if destination is None:
+        return key
+    if not any(page is destination for page in source_pages):
+        raise ValueError('The copied key’s source page changed or was deleted. Copy that key again.')
+    if source_pages is pages:
+        target = next(i for i, page in enumerate(pages) if page is destination)
+    else:
+        matches = [i for i, page in enumerate(pages) if page['name'].casefold() == destination['name'].casefold()]
+        if len(matches) != 1:
+            raise ValueError('This key links to “' + destination['name'] + '”. Create or uniquely name that page on this Deck before pasting.')
+        target = matches[0]
+    key['action']['page'] = target
+    if key.get('follow_page_name'):
+        key['label'] = pages[target]['name']
+    return key
+
+
 class KeyClipboard:
     """One private clipboard for the editor window, shared across device drafts."""
     def __init__(self):self.source=None;self.content=None
@@ -20,6 +39,9 @@ class KeyClipboard:
 class Draft:
     def __init__(self, data):
         self.clipboard = None
+        # The device validates run requests against the saved document, which
+        # can differ from Studio's normalized view of navigation labels.
+        self.saved_document = json.dumps(data, separators=(',', ':'), ensure_ascii=False)
         self.data = deepcopy(data)
         for page in self.data['pages']:
             for key in page['keys']:
@@ -84,6 +106,7 @@ class Draft:
         return self.data != self.saved
 
     def saved_now(self):
+        self.saved_document = json.dumps(self.data, separators=(',', ':'), ensure_ascii=False)
         self.saved = deepcopy(self.data)
         self.origins = list(range(len(self.data["pages"])))
         self.clear_history()
@@ -106,21 +129,34 @@ class Draft:
         if clipboard is None:
             raise ValueError('Copy a key first.')
         stored, destination = clipboard
-        key = deepcopy(stored)
-        if destination is not None:
-            if not any(p is destination for p in source.data['pages']):
-                raise ValueError('The copied key’s source page changed or was deleted. Copy that key again.')
-            if source is self:
-                target=next(i for i,p in enumerate(self.data['pages']) if p is destination)
-            else:
-                matches=[i for i,p in enumerate(self.data['pages']) if p['name'].casefold()==destination['name'].casefold()]
-                if len(matches)!=1:
-                    raise ValueError('This key links to “'+destination['name']+'”. Create or uniquely name that page on this Deck before pasting.')
-                target=matches[0]
-            key['action']['page'] = target
-            if key.get('follow_page_name'):
-                key['label'] = self.data['pages'][target]['name']
-        self.data['pages'][page]['keys'][index] = key
+        self.data['pages'][page]['keys'][index] = copied_key(
+            stored, destination, source.data['pages'], self.data['pages'])
+
+    def assign_monitor(self, page, index, kind):
+        from action_labels import uses_default
+        from system_monitors import GPU_FILES, LABELS, STYLE_DEFAULTS, assignment, monitor_kind
+        from system_monitors import set_style_value, style_value, valid_pci_address, valid_style
+        key = self.data['pages'][page]['keys'][index]
+        current = monitor_kind(key.get('plugin'))
+        if current == kind:
+            return
+        if uses_default(key['label'], key['action'], self.data['pages']) or (
+                current and key['label'] == LABELS[current]):
+            key['label'] = LABELS[kind]
+            if key.get('label_position') == 'hidden':
+                key['label_position'] = 'top'
+        for field in ('follow_page_name', 'media_player'):
+            key.pop(field, None)
+        binding = assignment(kind)
+        if current in GPU_FILES and kind in GPU_FILES:
+            address = key['plugin']['settings'].get('source')
+            if valid_pci_address(address):
+                binding['settings']['source'] = address
+        for field in STYLE_DEFAULTS:
+            value = style_value(key.get('plugin'), field)
+            if valid_style(field, value):
+                set_style_value(binding, field, value)
+        key.update(action={'type': 'none'}, plugin=binding)
 
     def assign_plugin_key(self,page,index,binding,caption,icon=None):
         from plugin_bindings import validate
@@ -234,11 +270,15 @@ class Draft:
             _model(self.data)
         from text_labels import valid_label
         from plugin_bindings import validate as validate_plugin
+        from system_monitors import settings_error
+        from display_controls import ROTATIONS as DISPLAY_ROTATIONS, action_valid, target_valid
         for page in self.data['pages']:
             for key in page['keys']:
                 if key.get('plugin') is not None:
                     validate_plugin(key['plugin'])
-                    if key['action'] != {'type':'none'}:raise ValueError('Choose either a plugin or a built-in action.')
+                    if key['action'] != {'type':'none'}:raise ValueError('Choose either a display assignment or a built-in action.')
+                    if error := settings_error(key['plugin']):
+                        raise ValueError(error)
         from themes import validate
         validate(self.data)
         defaults=[p.get('default',False) for p in self.data['pages']]
@@ -261,6 +301,11 @@ class Draft:
                 action = key['action']
                 if action['type'] == 'go_to_page' and not 0 <= action['page'] < len(self.data['pages']):
                     raise ValueError(f"Key {index+1} on {page['name']}: Choose an existing destination page.")
+                if action['type'] == 'display' and not action_valid(action):
+                    detail = ('Choose a monitor for brightness.' if action.get('control') in
+                              ('brightness', 'brightness_preset') and not target_valid(action.get('target'))
+                              else 'Check the display action settings.')
+                    raise ValueError(f"Key {index+1} on {page['name']}: {detail}")
                 if action['type']=='system':
                     from system_controls import COMMANDS
                     if action.get('command') not in COMMANDS:raise ValueError(f"Key {index+1} on {page['name']}: Choose a supported system action.")
@@ -302,7 +347,14 @@ class Draft:
                 except (TypeError,ValueError):raise ValueError('Choose a valid 32-pixel audio application icon.')
             if not valid_label(dial['label']):
                 raise ValueError(f'Dial {index+1} needs 1–24 visible characters; emoji are supported.')
-            if dial.get('rotation') not in ('none','volume','brightness') or type(dial.get('step')) is not int or not 1<=dial['step']<=10:raise ValueError('Invalid dial rotation or step.')
+            if dial.get('rotation') not in ('none','volume','brightness', *DISPLAY_ROTATIONS) or type(dial.get('step')) is not int or not 1<=dial['step']<=10:raise ValueError('Invalid dial rotation or step.')
+            if dial['rotation'] == 'monitor_brightness' and not target_valid(dial.get('display_target')):
+                raise ValueError(f'Choose a monitor for Dial {index+1} brightness.')
+            if dial['rotation'] != 'monitor_brightness' and 'display_target' in dial:
+                raise ValueError('A monitor target requires Monitor brightness.')
+            if dial['press']['type'] == 'display' and (
+                    dial['press'].get('control') != 'zoom_toggle' or not action_valid(dial['press'])):
+                raise ValueError('Choose Toggle desktop zoom for the display dial press.')
             if dial.get('display_style','dual_arc') not in ('dual_arc','bar','single_arc'):raise ValueError('Choose a valid touch-strip display style.')
             from audio_targets import validate
             validate(dial.get('audio_target','system'))

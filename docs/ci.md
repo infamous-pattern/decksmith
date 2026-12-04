@@ -1,29 +1,34 @@
-# Quality gate and CI readiness
+# Quality gates and CI
 
 The shared gate is scripts/check.sh; just check delegates to it. It runs formatting,
 Clippy, all unit/integration tests and cargo-deny checks for advisories, license
 allowlist, duplicate versions, wildcard requirements and unapproved sources.
 RustSec data is refreshed on online runs; offline success is not current verification.
 
-On this workstation cargo-deny 0.20.2 is installed in the task-local work/tools/bin
-folder. Set DECKSMITH_CARGO_DENY to that executable if it is not on PATH. No global
-shell or desktop settings were changed. just is optional and is not installed here.
+Use cargo-deny 0.20.2 on PATH or set `DECKSMITH_CARGO_DENY` to its executable.
+The full gate requires Rust stable with rustfmt and Clippy, a C compiler,
+pkg-config, libudev headers, and `dbus-run-session`. It runs without attached
+hardware.
 
-The Gitea runner list showed zero available runners on 2026-09-10. The workflow
-.gitea/workflows/quality.yaml is therefore manual-only and has NOT been executed
-remotely. It expects a repository-scoped runner with label decksmith-linux, Git,
-Bash, Node 20 for checkout, Rust stable/rustfmt/Clippy and cargo-deny 0.20.2.
-It needs network access to Gitea, crates.io, GitHub checkout action and RustSec.
-The full gate now also requires a C compiler, pkg-config and libudev development
-headers (Fedora systemd-devel). It requires no attached hardware. Checkout credentials are not persisted.
+The Gitea `.gitea/workflows/quality.yaml` workflow uses manual dispatch and a
+runner labeled `decksmith-linux`. It runs the shared gate and the
+[Homebridge companion checks](openhomeb-runtime.md#companion-checks-from-a-clean-checkout).
+The checkout action is pinned and its credentials are not persisted. The
+AI-server VM qualification checks staged installation and native Studio
+workflows independently of that workflow.
 
-Before automatic CI: choose an isolated runner host, authorize registration,
-provision those prerequisites, run the manual workflow and verify success. Then add
-push/pull_request triggers. No runner registration token has been created, and no
-background runner or container service has been installed on the desktop.
+## Native Studio regression
 
-The checkout action is pinned to the commit resolved from official actions/checkout
-v4 on 2026-09-10. Build logic is host-independent and reusable for future GitHub CI.
+The GTK workflow check, `apps/decksmith-studio/check_studio_workflows_gtk.py`,
+runs with two VirtualDecks, an isolated D-Bus session and temporary profiles.
+The page-fit case opens **Fit page** before selecting any keys, chooses source
+and destination pages, confirms cancellation retains placement, then stages
+the copy and confirms it is a single undoable draft edit. The final candidate's 12-VM qualification used
+this check. [See the Fedora acceptance and VM results.](checkpoints/2026-12-03-fedora45-studio-workflows-acceptance.md#chooser-matrix-results)
+
+The Display controls regression checks GNOME capability detection with
+fixtures, monitor target selection, and separation of dial rotation from
+an audio press target. [Display controls qualification](checkpoints/2026-12-04-fedora45-display-controls-acceptance.md#ai-server-qualification)
 
 References:
 - https://docs.gitea.com/usage/actions/quickstart/

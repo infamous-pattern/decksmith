@@ -1,4 +1,8 @@
-# Contributing during private incubation
+# Contributing to Decksmith
+
+Start with the [development setup](docs/DEVELOPMENT.md) and [CI guide](docs/ci.md).
+For user-facing changes, update the [documentation](docs/README.md) and keep
+published release instructions tied to the version they describe.
 
 Use short-lived branches and keep main buildable. Original code is Apache-2.0.
 The unchanged v0.4 documents are the baseline; later accepted ADRs supersede

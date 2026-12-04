@@ -1,16 +1,40 @@
 # Interface screenshots
 
+## Redesigned Studio
+
+The [current tour](../interface-tour.md#redesigned-studio) uses native GTK4 and
+libadwaita screenshots from candidate `1.5.2-75d76c381285` on December 3, 2026.
+The AI-server capture ran in a private X11 session with sample layouts for two
+VirtualDecks and an illustrative login preference. It staged a sample edit and
+verified that both saved layouts matched their starting state. Hardware
+acceptance is recorded separately. [Fedora acceptance and VM qualification](../checkpoints/2026-12-03-fedora45-studio-workflows-acceptance.md#fit-page-chooser-acceptance)
+
+| Image | What it shows |
+|---|---|
+| `decksmith-studio-keys-and-dials.png` | Plus preview and the three dial display choices |
+| `decksmith-studio-home-compact.png` | Home with the narrow icon sidebar |
+| `decksmith-studio-find-anything.png` | Volume results on Home and Work pages |
+| `decksmith-studio-locate-on-deck.png` | Selected dial and touch-strip section highlighted |
+| `decksmith-studio-all-decks.png` | Both page selectors, key grids and the Fit page entry |
+| `decksmith-studio-fit-choose-pages.png` | Source and destination page chooser |
+| `decksmith-studio-fit-placement.png` | Placement choices for an MK.2 page going to a Plus |
+| `decksmith-studio-fit-review.png` | Replacement and overflow review |
+| `decksmith-studio-draft-review.png` | The staged copy under Review changes |
+
+The compact image is 1020 × 780. The other eight are 1450 × 930. Use generic
+sample profiles for future captures and check images for personal data before
+including them in the tour and runtime file list.
+
+## September 17 interface captures
+
 Captured from the native GTK4/libadwaita application on Fedora on September 17,
 2026, at 1440 × 1040 with the light application appearance and a dark device theme.
 These are screenshots of a demonstration layout, not design mock-ups. Preview
 artwork uses the daemon renderer and cached live state. The capture window blocks
 configuration writes and hardware actions; it does not replace the saved layout.
 
-The Home, Pages, Keys, Dials, Plugins and About views are embedded or linked from the root
-README using relative paths so the images travel with the repository to Gitea or
-GitHub. When updating screenshots, use generic labels, check for personal data,
-and inspect all captured images before publishing. Keep these files in the repo;
-files under `local/` are not published.
+The Home, Pages, Keys, Dials, Plugins and About views appear in the historical
+section of the [interface tour](../interface-tour.md#earlier-interface-captures).
 
 ## Interface walkthrough
 

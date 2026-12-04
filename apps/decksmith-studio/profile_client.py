@@ -10,17 +10,72 @@ WORKSPACE_IFACE='cc.senecal.Decksmith.DeviceWorkspace2'
 CONNECTED_BUS='cc.senecal.Decksmith.ConnectedWorkspace'
 CONNECTED_PATH='/cc/senecal/Decksmith/ConnectedWorkspace'
 
+def preview_frame(call, layout, page, touch, known):
+    from gi.repository import GLib
+    conditional = getattr(call, 'preview_frame', None)
+    if conditional is not None:
+        return conditional(layout, page, touch, known)
+    args = GLib.Variant('(sy)', (layout, page))
+    if touch:
+        pixels, mode = call('PreviewTouch', args)
+        return pixels, mode, ''
+    return call('PreviewKeys', args), None, ''
+
+
 class DeviceClient:
     device_scoped=True
     actions_available=False
     def __init__(self,device,transport):
         self.id=device['id'];self.device_model=device['model'];self.name=device['name'];self.brightness=device['brightness']
         self.transport=transport;self.token=None;self.lock=RLock();self.workspace_only=getattr(transport,'workspace_only',False);self.connected_workspace=getattr(transport,'connected_workspace',False);self.permanent=getattr(transport,'permanent',False);self.actions_available=self.permanent
+        self.conditional_preview = self.workspace_only or self.connected_workspace or self.permanent
     def accept(self,response):
         value=json.loads(response[0])
         if value.get('id')!=self.id:raise ValueError('Wrong device reply')
         self.token=value['token'];self.name=value.get('name',self.name);self.brightness=value.get('brightness',self.brightness);return value
     def devices(self):return json.loads(self.transport('ListDevices')[0])
+    def status(self, catalog):
+        session = next(s for s in catalog['sessions'] if s['id'] == self.id)
+        status = dict(
+            session,
+            layout='profile:'+self.id,
+            active_page=session['page'],
+            display_ready=session.get('display_ready',session.get('input_ready',session['connected'])),
+            running=not self.workspace_only,
+            workspace_only=self.workspace_only,
+            detected=any(c.get('association')=={'state':'assigned','value':self.id}
+                         for c in catalog.get('discovery',{}).get('candidates',[])),
+            api_version=2,
+        )
+        if self.permanent:
+            status['mode'] = 'permanent-service'
+            status['runtime'] = catalog.get('runtime')
+            status['live_audio'] = (catalog.get('live_audio') or {}).get(self.id)
+            shared = json.loads(control_transport('GetStatus')[0])
+            for key in ('auto_lock','automatic_pages'):
+                status[key] = shared.get(key,{})
+        return status
+
+    def preview_frame(self, layout, page, touch, known):
+        from gi.repository import Gio, GLib
+        mode = 'saved-workspace' if self.workspace_only else 'virtual-lab'
+        with self.lock:
+            if self.conditional_preview:
+                try:
+                    revision, pixels = self.transport(
+                        'PreviewIfChanged', GLib.Variant('(ssybs)', (self.id, layout, page, touch, known)),
+                    )
+                except GLib.Error as error:
+                    if Gio.DBusError.get_remote_error(error) != 'org.freedesktop.DBus.Error.UnknownMethod':
+                        raise
+                    self.conditional_preview = False
+                else:
+                    if not revision or (not pixels and revision != known):
+                        raise ValueError('Invalid conditional preview reply')
+                    return pixels, mode, revision
+            pixels = self.transport('Preview', GLib.Variant('(ssyb)', (self.id, layout, page, touch)))
+            return pixels, mode, ''
+
     def __call__(self,method,args=None):
         from gi.repository import GLib
         values=args.unpack() if args is not None else ()
@@ -29,13 +84,7 @@ class DeviceClient:
                 value=self.accept(self.transport('GetProfile',GLib.Variant('(s)',(self.id,))))
                 return (json.dumps(value['layout'],ensure_ascii=False),)
             if method=='GetStatus':
-                catalog=self.devices();status=next(s for s in catalog['sessions'] if s['id']==self.id)
-                status=dict(status,layout='profile:'+self.id,active_page=status['page'],display_ready=status.get('display_ready',status.get('input_ready',status['connected'])),running=not self.workspace_only,workspace_only=self.workspace_only,detected=any(c.get('association')=={'state':'assigned','value':self.id} for c in catalog.get('discovery',{}).get('candidates',[])),api_version=2)
-                if self.permanent:
-                    status['mode']='permanent-service'
-                    shared=json.loads(control_transport('GetStatus')[0])
-                    for key in ('auto_lock','automatic_pages'):status[key]=shared.get(key,{})
-                return (json.dumps(status),)
+                return (json.dumps(self.status(self.devices())),)
             if method in ('PreviewKeys','PreviewTouch','ValidateLayout'):
                 raw=values[0];page=values[1] if len(values)>1 else 0
                 reply=self.transport('Preview',GLib.Variant('(ssyb)',(self.id,raw,page,method=='PreviewTouch')))
@@ -65,6 +114,9 @@ def _transport(bus,path,interface,method,args=None):
     connection=Gio.bus_get_sync(Gio.BusType.SESSION,None)
     reply=connection.call_sync(bus,path,interface,method,args,None,Gio.DBusCallFlags.NO_AUTO_START,7000,None)
     if method=='Preview':return reply.get_child_value(0).get_data_as_bytes().get_data()
+    if method == 'PreviewIfChanged':
+        return (reply.get_child_value(0).get_string(),
+                reply.get_child_value(1).get_data_as_bytes().get_data())
     return reply.unpack()
 
 

@@ -6,7 +6,7 @@ stability. The v0.4 documentation remains the design baseline.
 
 ## Start here
 
-For the simplest route, use the [one-command Fedora installer](installation.md#one-command-installation).
+For this archived preview, use the [historical Fedora installer](installation.md#historical-preview3-shortcut).
 
 For manual installation, download the runtime archive, its checksum, `decksmith-install.py`,
 `package_io.py`, and `INSTALL.md` from the GitHub release. Keep the installer files

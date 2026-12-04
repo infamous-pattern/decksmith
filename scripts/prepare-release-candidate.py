@@ -18,6 +18,7 @@ TARGETS = {
     'ubuntu2604': ('Ubuntu 26.04', 'decksmith-ubuntu2604-x86_64.tar.gz'),
     # Honest build environment: COSMIC qualification happens in Pop!_OS's VM.
     'popos2404': ('Ubuntu 24.04', 'decksmith-popos2404-x86_64.tar.gz'),
+    'portablelinux': ('Debian 12', 'decksmith-portable-linux-x86_64.tar.gz'),
 }
 
 

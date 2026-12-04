@@ -96,6 +96,17 @@ regressions cover cancellation after an action backend wait, explicit unsupporte
 provider errors, stalled-I/O microphone expiry, hidden new presses, actual drain
 acknowledgement and the maximum retiring-owner budget.
 
+## Studio live audio
+
+The permanent profile catalog publishes an optional live-audio snapshot from
+the existing shared audio observer. It is built from the effective saved
+control map and active page each time the coordinator publishes session
+status. It exposes percentage and mute state by key or dial slot and omits
+controls with no audio observation. A queried target that disappears shows as
+unavailable. The editor checks the snapshot against the current device,
+page, runtime, profile revision, connection and binding before displaying it.
+It clears the readout while a draft differs from the applied layout.
+
 ## Activation gates
 
 Connect the existing Linux provider observations and canonical app/System sounds/

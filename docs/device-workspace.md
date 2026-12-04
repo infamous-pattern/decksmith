@@ -1,9 +1,10 @@
 # Saved-device workspace integration — V1.5 development
 
-The opt-in saved-device workspace connects actual read-only hardware discovery,
-private persisted profiles and the native device chooser. It can run alongside
-installed V1 without acquiring USB ownership or altering physical controls.
-It is a development integration checkpoint, not released multi-device control.
+This development checkpoint documents the **saved-only** workspace. It pairs
+read-only hardware discovery with a private profile store and can run alongside
+the installed service. For the normal Studio editor, including All Decks,
+Fit page and per-Deck Save and Apply, see the [Studio User Guide](USER_GUIDE.md)
+and [workspace behavior](workspace-ui.md).
 
 ## Explicit startup and enrollment
 

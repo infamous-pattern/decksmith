@@ -73,6 +73,11 @@ impl Compiled {
             }
             Action::OpenWebsite { url } if crate::launch::valid_url(url) => "builtin:launch",
             Action::System { command } if crate::system_actions::valid(command) => "builtin:system",
+            Action::Display {
+                control,
+                target,
+                amount,
+            } if control.valid(target.as_deref(), *amount) => "builtin:display",
             Action::AudioSelect { target }
                 if crate::audio_target::valid(target)
                     && (target.starts_with("output:") || target.starts_with("input:")) =>
@@ -951,6 +956,39 @@ mod tests {
         service.join();
     }
     #[test]
+    fn dial_burst_after_rebind_keeps_steps_and_drops_the_old_target() {
+        let (revision, current) = authority();
+        let (backend, probe) = controlled();
+        let service = Service::start(id(99), &[id(1)], current, vec![backend]).unwrap();
+        let dial = |binding| {
+            let mut scope = scope(1, binding);
+            scope.device.control = ControlAddress::DialRotation(0);
+            scope
+        };
+        service.submit(dial(1), adjust("old", 1), None).unwrap();
+        probe.entered.recv_timeout(Duration::from_secs(2)).unwrap();
+        for _ in 0..64 {
+            service.submit(dial(1), adjust("old", 1), None).unwrap();
+        }
+        revision.store(2, Ordering::Release);
+        service.invalidate();
+        for _ in 0..64 {
+            service.submit(dial(2), adjust("new", -1), None).unwrap();
+        }
+        probe.release.send(()).unwrap();
+        assert!(matches!(
+            probe.entered.recv_timeout(Duration::from_secs(2)).unwrap(),
+            Action::AudioAdjust { target, percent: -64 } if target == "output:new"
+        ));
+        assert!(probe.written.try_recv().is_err());
+        probe.release.send(()).unwrap();
+        let settled = reply(&service);
+        assert_eq!(settled.completion.scope, dial(2));
+        assert_eq!(settled.completion.result, Ok(()));
+        assert_eq!(settled.submissions, 64);
+        service.join();
+    }
+    #[test]
     fn queue_full_and_stop_remain_nonblocking_with_an_active_writer() {
         let (_, current) = authority();
         let (backend, p) = controlled();
@@ -1012,14 +1050,17 @@ mod tests {
         service.submit(scope(1, 1), mute("desk"), None).unwrap();
         let deadline = Instant::now() + Duration::from_secs(2);
         loop {
-            if service.shared.state.lock().unwrap().stopped {
+            // The worker publishes stop before completing its final reservation.
+            let state = service.shared.state.lock().unwrap();
+            let finished = state.stopped && state.dispatch.inflight() == 0;
+            drop(state);
+            if finished {
                 break;
             }
             assert!(Instant::now() < deadline);
             std::thread::yield_now();
         }
         assert!(matches!(service.poll(), Err("shared_worker_stopped")));
-        assert_eq!(service.shared.state.lock().unwrap().dispatch.inflight(), 0);
         service.join();
     }
     #[test]
