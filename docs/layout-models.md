@@ -1,8 +1,12 @@
 # Model-aware layouts and offline migration tools
 
-Implemented as V1.5 groundwork on October 12, 2026. These tools prepare and
-validate documents; the normal app still uses its existing Plus/V1 layout path.
-They do not enable physical MK.2 control or a multi-device daemon.
+The redesigned Studio uses independent layouts for the Plus and MK.2.
+Use **All Decks → Fit page** to place compatible keys onto a page on the
+other model. Studio presents the placements and skipped keys for review
+before it stages the copy. [Follow the cross-Deck workflow.](USER_GUIDE.md#work-across-decks)
+
+The offline migration commands below describe the October 12, 2026
+development checkpoint for preparing and validating layout documents.
 
 ## Saved formats
 
@@ -14,9 +18,9 @@ They do not enable physical MK.2 control or a multi-device daemon.
 
 V2 requires an explicit known model. Unknown versions/models, wrong key counts,
 incompatible control assignments and host-identity fields are rejected rather
-than remapped or discarded. V1 remains accepted by the existing control API;
-V2 documents are deliberately rejected there until the device-addressed API and
-renderer are ready. Rust is authoritative for semantic validation.
+than remapped or discarded. The legacy control API at that checkpoint accepted
+V1; the device-addressed runtime uses model-aware profiles. Rust is authoritative
+for semantic validation. [See the current device workspace.](device-workspace.md)
 
 The MK.2 factory creates its own **Home, Media and System** pages, each with
 15 keys, bottom-row Previous/Home/Next navigation and Maker's Mark appearance.

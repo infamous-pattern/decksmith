@@ -9,6 +9,7 @@ pub fn builtin(action: &Action, player: Option<&str>) -> Result<Binding, &'stati
     let id = match action {
         Action::None => "none",
         Action::System { .. } => "system",
+        Action::Display { .. } => "display",
         Action::GoToPage { .. } => "go_to_page",
         Action::NextPage => "next_page",
         Action::PreviousPage => "previous_page",

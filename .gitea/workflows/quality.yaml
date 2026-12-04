@@ -15,3 +15,5 @@ jobs:
           persist-credentials: false
       - name: Run the same gate used on Fedora
         run: ./scripts/check.sh
+      - name: Run the Homebridge companion checks
+        run: bash scripts/check_companion.sh

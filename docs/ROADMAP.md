@@ -1,17 +1,191 @@
 # Decksmith remaining roadmap
 
-This is the implementation roadmap, updated October 29, 2026. The v0.4 product
+This is the implementation roadmap, updated December 4, 2026. The v0.4 product
 and architecture documents remain the broader design baseline. Items below are
 planned work unless explicitly marked implemented; this is not authorization to
 change system routing.
 
-## Paused — October 20, 2026
+For current usage, start with the [documentation index](README.md). The
+published [V1.5.2 release](v1.5-release-notes.md) has its own support scope.
 
-Active development and manual testing are paused at the maintainer's request for
-about a week, until they return. Start with the
-[pause and resume checkpoint](checkpoints/2026-10-20-pause-and-resume.md): exact
-corrected signed candidates, prior Ubuntu/Debian evidence, remaining gates and
-safe handoff/restoration steps are recorded there. After the reliability gates
+## Development highlights
+
+- **Studio redesign and cross-Deck editing** merged after physical Fedora
+  acceptance and the 12-VM Fit page qualification. [Studio tour](interface-tour.md#redesigned-studio)
+- **System monitors** include three display styles, color and bold settings,
+  and a GPU picker with prerequisite hints. [Monitor guide](system-monitors.md)
+- **GNOME Display controls** merged after Fedora picker acceptance and the
+  12-VM regression matrix. [Display controls guide](display-controls.md)
+- **Homebridge recovery** separates reachability, discovery, and accessory
+  status, and offers guided rebind after verified absence. [Recovery guide](openhomeb-runtime.md#replace-a-missing-accessory-in-studio)
+
+## V2 next steps — December 1 project review
+
+The maintainer approved this order as the next V2 milestone. Start with
+Homebridge correctness and reproducible tests, then reduce preview traffic and
+package size before expanding functionality. The review baseline is Gitea commit
+`b590c0c`. Its staged install, Studio and VirtualDeck checks passed on all 12
+AI-server VMs. The companion suite passed with restored test fixtures, and the
+virtual performance run provides a baseline for comparing preview changes.
+
+The Homebridge discovery fix and reproducible companion checks passed from
+Gitea main. The Studio preview optimization passed on all 12 AI-server VMs
+and on the maintainer's Fedora 45 desktop with both physical Stream Decks.
+The preview guide records the desktop checks and performance comparison.
+
+The maintainer accepted the slim runtime candidate `1.5.2-1ed3bc07d3ef`
+on Fedora 45 on December 3. The archive shrank from 31.2 MB to 21.2 MB
+and installed files from 49.3 MB to 38.4 MB. Staged upgrade and rollback
+preserved saved data, key previews matched across all 14 font choices on
+both virtual Deck models, and all 12 AI-server VMs passed installation and
+Studio checks.
+
+The maintainer accepted daemon candidate `1.5.2-86f67e486020` on Fedora 45
+on December 3. Controls and the MK.2 CPU, RAM and GPU readings recovered
+after lock, suspend and a Plus USB reconnect. All 12 AI-server VMs passed.
+In the paired monitor benchmark, helper-process CPU fell by 64% and total
+CPU stayed near 14.5% of one core. GPU sampling now runs independently at
+five-second intervals and continuous subscriptions retain their history.
+The maintainer [accepted the first Studio redesign candidate on Fedora 45](checkpoints/2026-12-03-fedora45-studio-redesign-acceptance.md),
+including the deck-first workspace and saved app gesture. The **Test Action**
+build passed the 12-VM matrix and was merged. The maintainer then
+[accepted the visual dial picker on the Stream Deck +](checkpoints/2026-12-03-fedora45-dial-display-picker-acceptance.md)
+and [accepted Find Anything and Locate on Deck on both Decks](checkpoints/2026-12-03-fedora45-find-and-locate-acceptance.md).
+The maintainer [accepted the Studio editing workflows on Fedora 45](checkpoints/2026-12-03-fedora45-studio-workflows-acceptance.md).
+The candidate includes All Decks, cross-Deck key copy and page fitting, bulk
+key styles, draft review, a live control map, page-rule inspection, target
+usage, layout rehearsal and single-key restore. The maintainer accepted the
+direct Fit page chooser in `1.5.2-75d76c381285` on both physical Decks, and
+that candidate passed all twelve AI-server VMs. The
+[Studio documentation refresh](#studio-documentation-refresh) covers the new
+interface and workflows. Page pinning and live action sequences require
+separate runtime and lifecycle work.
+
+| Order | Work | Acceptance |
+|---|---|---|
+| 1 | **Correct Homebridge discovery and make its tests reproducible.** Distinguish partial from complete discovery and check the saved accessory ID directly before reporting it missing or offering a replacement. Declare companion dependencies and supply checksum-verified fixtures from a clean checkout. Include the suite in the Gitea test gate. | The 257-accessory regression, empty and stale discovery, duplicate IDs, and guided rebind pass. Reviewing a replacement performs no accessory writes. The companion suite runs from a clean checkout. |
+| 2 | **Stop transferring identical Studio previews.** Use a render revision or change signal to request pixels when the selected device, page, layout or visible reading changes. Retain bounded recovery polling and the shared renderer. | Compare bytes transferred, daemon CPU and preview latency against the AI-server baseline. Verify picture parity, rapid page and profile switching, redraw after wake or reconnect, and continued response to changing readings. |
+| 3 | **Slim the runtime bundle.** Replace the full embedded brand sheet with the exact cropped mark. Use an explicit runtime file list that includes user guides and notices. Evaluate font deduplication separately. | Compare compressed and installed sizes. Verify launcher and device artwork, saved-font rendering and glyph coverage, bundle provenance, staged installation and rollback. |
+| 4 | **Reduce unnecessary daemon work.** Profile coordinator wakeups after the preview changes. Separate GPU sampling cadence from other metrics and preserve history for targets whose subscriptions stay active. | Measure idle and active CPU, memory and responsiveness. A slow GPU query leaves CPU and RAM readings timely. Lock, suspend and device replacement invalidate stale readings and pending input. |
+| 5 | **Simplify Studio and its implementation.** Keep the full deck visible in Keys & Dials and use a compact summary on Home and Plugins. Add a direct entry into the monitor picker, include GPU, and distinguish draft, saved and device-confirmed changes. Improve selection, graph and gauge readability. Where this work touches the code, separate production startup from lab and fallback classes, and split layout parsing, rendering and editor responsibilities incrementally. Move developer-only lab commands out of the distributed daemon while retaining supported diagnostics. | Check narrow windows, large text, keyboard navigation, and legibility at 72 px MK.2 and 120 px Plus. Studio stays responsive while the background service is slow or unavailable. |
+
+Use isolated AI-server tests and repeat the 12-VM matrix after changes that
+affect runtime or packaging. The [Fedora 45 startup and performance checkpoint](checkpoints/2026-12-04-fedora45-v2-startup-performance.md)
+records the passing fresh-session startup check and the two-Deck measurements.
+Repeat the quiet-idle check on the exact signed candidate.
+
+The virtual touchscreen remains an experimental source preview for V2.
+Physical touch input is a qualification step before promoting that prototype.
+Portable touchscreen layouts, playback feedback, sequences, and plugin
+expansion follow the applicable reliability and qualification gates below.
+
+### Studio documentation refresh
+
+Use the qualified Studio build as the reference for the refresh. Update the
+User Guide and workspace reference first, then the visual tour, linked
+references and release material. Review the documentation against the installed
+bundle as well as the source checkout.
+
+The refresh includes native [Studio screenshots](interface-tour.md#redesigned-studio)
+from sample profiles, a feature-led README, a documentation index, monitor and
+display guides, and draft release copy. Release qualification and a captioned
+walkthrough are tracked separately from the pre-merge candidate results.
+
+| Area | Planned updates |
+|---|---|
+| Getting started and in-app help | Update the [README](../README.md) and bundled [User Guide](USER_GUIDE.md) together. Introduce the five sections, the device chooser, Find Anything, All Decks and Studio tools by name and icon. Give short examples for a saved **Test Action**, Locate on Deck, copying a key and fitting a page in each direction. |
+| Workspace and transfer behavior | Refresh the [workspace reference](workspace-ui.md) and [saved-device workspace](device-workspace.md). Cover independent drafts, active versus edited pages, source and destination selection, placement overflow, incompatible page links, replacement review, Cancel and single-step Undo. Document which Deck **Save and Apply** affects and the profile’s behavior while disconnected. Point readers from the [early control panel guide](control-panel.md) to the current interface. |
+| Detailed feature guides | Audit [page navigation](page-navigation.md), [automatic pages](automatic-pages.md), [profile history](profile-history.md), [appearance and icons](appearance-and-icons.md) and [layout models](layout-models.md) for the current controls. Cover Style keys, Review changes, Quick control map, Why this page?, Where used, Rehearse layout and single-key restore. Distinguish simulated rehearsal from running a saved action and one-key restore from profile archive recovery. Check the [meter](audio-meters.md) and [Homebridge](openhomeb-runtime.md) instructions against the current dial picker and Plugins section. |
+| Visual guide and media | Refresh the [interface tour](interface-tour.md), the README images and the [screenshot index](images/README.md) with native captures from generic demo profiles. Show both Deck models, the compact sidebar, direct page selection, placement review and draft versus saved state. Add descriptive alt text. Plan a new captioned walkthrough for the current interface and label existing recordings by their version. |
+| Installation, support and release | Check [installation and recovery](installation.md), [desktop integration](desktop-integration.md), [hardware support](hardware-support-matrix.md), and the GitHub issue form for current launch, build identification, backup, and reporting instructions. Keep published V1.5 instructions tied to their releases. Identify physical Fedora testing and virtual qualification separately. |
+| Maintainer references and distribution | Check the [architecture](TECHNICAL_ARCHITECTURE.md), [product requirements](PRODUCT_REQUIREMENTS.md), [CI guide](ci.md), and [localization plan](localization.md) for affected descriptions. Document the chooser regression test and refresh the translation template when new strings are marked for translation. Include refreshed guides and images in `packaging/runtime-files.txt`. |
+
+Before the documentation refresh is complete, follow the User Guide from
+the installed **About → User guide** entry. Verify the instructions with
+two demo Decks, including keyboard navigation, page fitting in both
+directions, cancellation, Undo and saving only the chosen Deck. Check
+relative links and image loading in the source checkout and installed
+bundle. Confirm that public-facing text separates the candidate from the
+supported release and that screenshots contain no personal layouts or
+identifiers.
+
+## Fedora 45 desktop candidate acceptance — November 24, 2026
+
+The maintainer confirmed stable daily use of signed candidate
+`1.5.2-c5adfda3e093` on Fedora Workstation 45 and approved merging its source
+changes. The [qualification record](checkpoints/2026-11-24-fedora45-v152-acceptance.md)
+identifies the accepted build, physical checks and deferred login-startup test.
+The public stable installer selects [V1.5.2](https://github.com/infamous-pattern/decksmith/releases/tag/v1.5.2).
+
+## V2 control feedback and touchscreen preview — November 24, 2026
+
+- Keys & Dials shows the selected saved audio control's observed level and mute
+  state in the permanent service. Device, active page, profile revision and
+  connection must match. The row clears during pending requests, edits,
+  lock, and disconnection. Media playback feedback remains a separate follow-up.
+- A source-only GTK/Wayland prototype checks touchscreen ergonomics with one
+  fixed layout and one volume slider. It supports simulated mode and can bind
+  one explicitly chosen local audio output. Fedora 45 mouse testing covered
+  desktop lock, suspend and resume, DisplayPort reconnect, and a fresh drag
+  after reopening on the returned audio output.
+  [Fedora 45 mouse qualification](v2-control-feedback.md#fedora-45-mouse-qualification)
+- Dial regressions cover bursts across a binding change. Relative dial deltas
+  keep their accumulated value. An absolute slider has one newest waiting
+  value per active surface.
+
+See [the V2 preview guide](v2-control-feedback.md) for the current workflow and
+qualification scope.
+
+## V2 feature priorities from the November 30 repository review
+
+This section records the earlier feature decisions. The
+[December 1 project review](#v2-next-steps--december-1-project-review) sets the
+current implementation order.
+
+- **Built-in system monitors first.** Deliver CPU, memory, filesystem usage and
+  network rates as read-only key assignments with a shared sampler and the same
+  preview and device renderer. Sample only the sources in use, skip unchanged
+  output and distinguish waiting, idle, unavailable and stale readings.
+  [Deck Switch reference](https://github.com/LabRaTox/Deck-Switch/releases/tag/v1.4.2)
+- **Homebridge recovery and guided rebind.** Show bridge reachability, discovery
+  readiness and selected-accessory readiness independently. Show a proposed
+  replacement only when an old ID has a unique match. Preserve the layout and
+  require explicit confirmation before changing a saved assignment. Previewing
+  a rebind must perform no accessory writes.
+  Studio shows separate status rows and guides replacement of a missing key or
+  dial assignment. A replacement keeps the existing action and appearance.
+  Studio can suggest a unique match for an accessory observed in the current
+  picker session and lets the user choose a compatible replacement by hand.
+  The maintainer accepted build `1.5.2-8741b5a8694c` on Fedora 45 on November 30.
+  [Desktop acceptance and qualification scope](checkpoints/2026-11-30-fedora45-homebridge-rebind-acceptance.md)
+  [Homebridge reference](https://github.com/homebridge/homebridge-config-ui-x/commit/bccb9a74448570f1e3d98b12e823d347cffc4e44)
+- **Portable virtual touchscreen layouts.** First qualify physical touch on
+  GNOME with the single-output prototype. Then allow a saved virtual Deck to
+  be paired on another machine while preserving layout and geometry. Require
+  explicit local output selection and fresh input after lock, resume or
+  reconnect.
+  [Deckhand reference](https://github.com/juicetheforce/deckhand/releases/tag/v0.13.2)
+- **Add the OpenDeck cases to existing qualification gates.** Exercise rapid
+  profile switching and redraw after wake or reconnect. For plugin admission,
+  check the minimum host version and constrain package paths and file
+  ownership. Verify that updates preserve user artwork. Keep marketplace
+  browsing and a freeform editor behind those foundations.
+  [OpenDeck reference](https://github.com/nekename/OpenDeck/releases/tag/v2.14.3)
+- **Follow-up candidates.** Extend the existing MPRIS integration with
+  observed playback state. Evaluate bounded action sequences with progress and
+  cancel controls, preserving per-device page state and making partial or
+  unconfirmed outcomes visible. Qualify remote Decks and additional hardware
+  independently.
+  [Boatswain reference](https://apps.gnome.org/Boatswain/)
+
+## October pause and qualification checkpoints
+
+The October 20 pause deferred development and manual testing. The November 30
+decision resumes work on built-in monitor keys. The earlier entries below
+record decisions and qualification limits at the time. The
+[pause and resume checkpoint](checkpoints/2026-10-20-pause-and-resume.md) records
+the corrected signed candidates, prior Ubuntu/Debian evidence, remaining gates
+and recovery steps. After the reliability gates
 below, Ubuntu needs a physical Firefox-restart retest and Debian needs its own
 hardware acceptance.
 Existing scheduled server tests and failure/feedback monitors continue. No
@@ -23,13 +197,10 @@ and tests needed to resolve these gates are distinct from that paused broader
 testing. Use isolated checks where possible and obtain the existing desktop or
 physical-hardware approval when a test requires a disruptive change.
 
-October 29 priority: once the reliability work and the existing acceptance gates
-are complete and the maintainer resumes V2 feature work, **built-in system
-monitors are the first V2 feature priority**. Implement the necessary native
-action, state and rendering foundations for them; do not make third-party plugin
-compatibility or catalog delivery a prerequisite for local built-in monitors.
-Other V2 features follow under their existing qualification and dependency gates.
-The maintainer expects to resume testing later today; no automatic start is scheduled.
+The October 29 decision placed built-in system monitors first for V2. The
+native action, state and rendering foundations support local monitor keys.
+Third-party plugin compatibility and catalog delivery have separate
+qualification gates.
 
 October 22 narrow reliability exception: the maintainer authorized the
 [launcher protocol isolation source correction](checkpoints/2026-10-22-launcher-protocol-isolation.md)
@@ -62,7 +233,7 @@ settings backups are retained. Ubuntu/Debian testing and other development remai
 
 The [code-review checkpoint](checkpoints/2026-10-28-code-review-testing.md)
 records AI-server checks and paired-device interaction results for the earlier
-candidate **1.5.2-7478100d4b04**. The current desktop runs signed Fedora
+candidate **1.5.2-7478100d4b04**. On October 29 the desktop ran signed Fedora
 **1.5.2-13e2b24be597**; the [wallpaper lock-gate checkpoint](checkpoints/2026-10-29-wallpaper-lock-gate.md)
 records its verified installation, one physical wallpaper-change check and the
 maintainer's subsequent ordinary-use observation. Temporary diagnostics are off.
@@ -1518,6 +1689,32 @@ the current reliability and acceptance work. Build the native contracts needed b
 the built-ins first; external plugin compatibility and catalog work follow their
 own host-isolation and validation gates.
 
+November 30 first implementation in source. In **Keys & Dials**, open **Action**
+and select **Built-in monitors**. The key displays aggregate CPU or memory
+usage, space used on a selected local mount, or receive and transmit rates for
+a selected interface. Adjust the mount point or interface inline, then save and
+apply. A draft can show **Waiting** until the saved active page subscribes to
+that source. Studio and the device use the same renderer. The collector sleeps
+when no connected active page requests a reading and resets on desktop lifecycle
+changes. VM coverage, physical key readability and resource measurements are
+release gates.
+
+Select **Display** on a monitor key for **Number**, **Line graph** or
+**Histogram**. Existing keys default to Number. A line graph shows the latest
+30 samples from oldest to newest. A histogram shows how frequently readings
+fell into five ranges in the same sample window. CPU, memory and storage use a
+0–100% scale. Network uses a shared scale based on the highest recent rate,
+with cyan for receive and amber for transmit. Both charts retain the current
+numeric reading and respect the key's label position. History is held in memory
+for active chart sources and resets when the sampler restarts. Preview and
+hardware use the same chart renderer.
+
+Percentage readings include a short metric name, for example `CPU: 4%`,
+`RAM: 21%` or `Disk: 58%`. Each monitor key has a **Monitor color** picker
+and a **Bold reading** switch. They style the reading in every display mode.
+On charts the selected color also applies to the primary series, with a
+contrasting transmit series for network charts.
+
 Initial monitor choices:
 
 - **CPU:** overall utilization, with optional per-core display.
@@ -1526,11 +1723,20 @@ Initial monitor choices:
 - **Storage:** used/free space for a selected filesystem or mount.
 - **Network:** receive/transmit rates for a selected interface, with units and
   clear disconnected/unavailable states.
+- **GPU usage and VRAM:** select an AMD, NVIDIA, or Intel GPU by name and PCI
+  address. Usage shows how busy the selected card is. VRAM shows the share of
+  its video memory in use. Both support Number, Line graph, and Histogram.
+  AMD uses `amdgpu` readings. NVIDIA uses `nvidia-smi`, and supported Intel
+  GPUs use `xpu-smi` 2.x. Both tools are optional and run with the user's
+  existing permissions from `/usr/bin` or `/usr/local/bin`.
+  Studio shows installation guidance below the selected GPU when it detects
+  a missing vendor tool or an inactive NVIDIA driver.
+  A missing driver, tool, or reading shows as unavailable. The sampler skips
+  devices that report a suspended power state.
 - **System information:** uptime, distribution, kernel and basic hardware summary.
-- **Hardware-dependent sensors:** CPU/GPU temperatures, fan speeds and GPU
-  utilization/memory when a supported read-only source is available. Discover
-  capabilities rather than promising every metric on every machine; missing
-  sensors, guest limitations or permissions must show unavailable, not zero.
+- **Hardware-dependent sensors:** CPU/GPU temperatures and fan speeds where a
+  supported read-only source is available. Show an unavailable state when a
+  sensor is missing or inaccessible.
 
 Allow assignment to keys and touch-strip regions. Provide readable values, units,
 icons and optional compact bars/graphs with matching preview and hardware

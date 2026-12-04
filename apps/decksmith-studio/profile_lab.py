@@ -27,8 +27,8 @@ class ProfileLab(Adw.Application):
     def activate_lab(self,*_):
         if self.selected:self.editor.present();return
         self.window=Adw.ApplicationWindow(application=self);self.toasts=Adw.ToastOverlay()
-        sheet=GdkPixbuf.Pixbuf.new_from_file(str(Path(__file__).resolve().parents[2]/'brand/decksmith-makers-mark-brand-sheet.png'))
-        self.logo_texture=Gdk.Texture.new_for_pixbuf(sheet.new_subpixbuf(840,48,212,212).copy())
+        logo=GdkPixbuf.Pixbuf.new_from_file(str(Path(__file__).resolve().parents[2]/'brand/decksmith-mark.png'))
+        self.logo_texture=Gdk.Texture.new_for_pixbuf(logo)
         snapshot=json.loads(self.transport('ListDevices')[0])
         if snapshot.get('mode')!=('permanent-service' if self.permanent else 'connected-workspace' if self.connected else 'saved-workspace' if self.workspace else 'virtual-lab') or snapshot.get('api_version')!=2:raise ValueError('Wrong lab service')
         self.devices=snapshot['devices'];self.generation=snapshot['generation'];self.selected=snapshot['selected']
@@ -135,10 +135,22 @@ class ProfileLab(Adw.Application):
         shell.device_menu.get_popover().set_child(content)
         self.caption=Gtk.Label(ellipsize=Pango.EllipsizeMode.END,max_width_chars=26,xalign=0)
         title=Gtk.Box(spacing=8);title.append(self.caption);title.append(Gtk.Image.new_from_icon_name('pan-down-symbolic'));shell.device_menu.set_child(title)
-    def choose(self,identity):
+    def control_search_sources(self):
+        local, saved = [], []
+        for device in self.devices:
+            identity = device['id']
+            if identity == self.selected:
+                local.append((device, self.editor.draft.data))
+            elif (view := self.shelf.views.get(identity)) and view.draft.dirty:
+                local.append((device, view.draft.data))
+            else:
+                saved.append(device)
+        return local, saved
+
+    def choose(self,identity,*,locate=None):
         ed=self.editor
-        if self.switching or identity==self.selected or ed.pending or ed.draft is None:return
-        if identity not in self.clients:return
+        if self.switching or identity==self.selected or ed.pending or ed.draft is None:return False
+        if identity not in self.clients:return False
         self.shelf.keep(self.selected,ed,self.clients[self.selected].token['revision'])
         client=self.clients[identity];self.switching=True
         def read():
@@ -152,14 +164,17 @@ class ProfileLab(Adw.Application):
             snapshot,layout,status=result;self.generation=snapshot['generation'];self.selected=identity
             ed.call=client;ed.touch_preview.rebind(client);ed.control_kind='key';ed.page=ed.key=0
             view=self.shelf.restore(identity,layout,client.token)
-            ed.loaded((layout,status))
+            ed.loaded((layout,status), populate_media_icons=locate is None)
             if view:
                 ed.draft=view.draft
                 active=status.get('active_page');ed.page=ed.draft.origins.index(active) if active in ed.draft.origins else min(view.page,len(ed.draft.data['pages'])-1)
                 ed.key=min(view.key,ed.key_count-1);ed.control_kind=view.kind if ed.device_model=='plus' else 'key';ed.dial_index=view.dial
                 ed.rebuild()
             self.switching=False;self.refresh();ed.shell.device_menu.get_popover().popdown()
+            if locate is not None:
+                locate()
         ed.request(read,loaded,'Could not select the device. Your current draft is retained; refresh the saved state before retrying.')
+        return True
     def selection_failed(self):self.switching=False;return False
     def keep_settings(self):
         if self.home_sync or not self.selected or not hasattr(self,'desired_brightness'):return

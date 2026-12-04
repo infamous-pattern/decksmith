@@ -1,9 +1,14 @@
 # Simplified Installer
 
+For Decksmith V2, use the [signed manual downloads](v2-verified-installation.md).
+This shortcut installs V1.5.2 or the earlier experimental previews.
+
 The simplified helper selects an **existing signed release**, installs missing
 runtime dependencies through the OS package manager, verifies the downloads and
 installs Decksmith for your desktop user. It does not rebuild the app or introduce
-new release binaries.
+new release binaries. For the capabilities in the signed public download, see
+the [V1.5 release notes](v1.5-release-notes.md). The [Studio tour](interface-tour.md)
+also shows features from the development build.
 
 ## Source checkout — optional
 
@@ -29,10 +34,11 @@ Download the script over HTTPS, [review it](../scripts/install.sh), then run it 
 ```sh
 curl --fail --location --proto '=https' --proto-redir '=https' \
   https://raw.githubusercontent.com/infamous-pattern/decksmith/main/scripts/install.sh \
-  --output decksmith-install.sh && sh decksmith-install.sh
+  --output decksmith-install.sh
 ```
 
-For an experimental platform, append `--experimental` to the `sh` command.
+After reviewing the downloaded script, run `sh decksmith-install.sh`. On an
+experimental platform, run `sh decksmith-install.sh --experimental` instead.
 Do not run the script with sudo. Initial trust comes from the reviewed project
 source obtained over GitHub HTTPS and the trusted OS GitHub CLI package. This
 bootstrap does not authenticate itself; release files receive separate provenance
@@ -114,6 +120,10 @@ deliberately stop/start them.
 Open Decksmith from your application menu, close other Stream Deck controllers,
 and choose **Start** under Background controls. Enable **Start Decksmith at login**
 only if desired. A connected device is not required to install or use VirtualDeck.
+
+In the redesigned Studio, these controls are under **Home**. Check
+**About → Release** for the installed build and choose **User guide** for the
+instructions that ship with it.
 
 The helper does not grant USB permissions or install a GNOME extension. If the
 Deck is unavailable, follow the [USB access guidance](installation.md#check-and-update).

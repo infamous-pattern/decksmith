@@ -3,7 +3,7 @@ import json,os,subprocess,sys,tempfile,time,traceback
 from pathlib import Path
 from profile_lab import ProfileLab
 from profile_client import transport
-from gi.repository import Gtk,GLib
+from gi.repository import Gdk,Gtk,GLib
 if os.environ.get('DECKSMITH_ISOLATED_TEST')!='1':raise SystemExit('Isolated test required')
 binary=Path(sys.argv[1]);out=Path(sys.argv[2]);out.mkdir(parents=True,exist_ok=True)
 tmp=tempfile.TemporaryDirectory(prefix='decksmith-native-profiles-')
@@ -30,8 +30,8 @@ def exercise():
         ed=getattr(app,'editor',None)
         if ed is None or ed.pending or ed.draft is None:return True
         phase=state['phase']
-        if phase>0:assert ed is state['editor'],'Device selection created another editor'
-        if phase>0:assert (ed.get_width(),ed.get_height())==state['size'],'Window resized during device selection'
+        if phase!=0:assert ed is state['editor'],'Device selection created another editor'
+        if phase!=0:assert (ed.get_width(),ed.get_height())==state['size'],'Window resized during device selection'
         assert 'failed' not in ed.status.get_text().lower(),ed.status.get_text()
         assert getattr(ed,'layout_valid',False),ed.status.get_text()
         if phase==0:
@@ -64,6 +64,41 @@ def exercise():
             assert ed.draft is state['plus_draft'];assert ed.draft.dirty
             assert ed.draft.data['pages'][0]['keys'][7]['label']=='Plus draft 🎵';assert ed.touch_preview.get_visible()
             assert app.name.get_text()=='Desk draft' and app.desired_brightness==51,'Home settings draft was lost'
+            assert ed.history_shortcut(None,Gdk.KEY_k,0,Gdk.ModifierType.CONTROL_MASK)
+            ed.get_visible_dialog().search.set_text('media play pause')
+            state['phase']='find-saved'
+        elif phase=='find-saved':
+            dialog=ed.get_visible_dialog()
+            if dialog.loading:return True
+            assert not dialog.unavailable
+            dialog.filter()
+            assert dialog.rows.get_row_at_index(0).choice.device==state['mk2']
+            dialog.search.emit('activate');state['phase']='locate-saved'
+        elif phase=='locate-saved':
+            if ed.get_visible_dialog() is not None:return True
+            assert app.selected==state['mk2'] and ed.page==1 and ed.key==1
+            assert ed.keys[1].has_css_class('located-control') and not ed.draft.dirty
+            assert json.loads(ed.call('GetStatus')[0])['active_page']==0, 'Search changed the physical page'
+            assert app.shelf.views[state['plus']].draft is state['plus_draft']
+            ed.shell.find_button.emit('clicked')
+            ed.get_visible_dialog().search.set_text('Plus draft 🎵')
+            ed.get_visible_dialog().search.emit('activate');state['phase']='locate-draft'
+        elif phase=='locate-draft':
+            if ed.get_visible_dialog() is not None:return True
+            assert app.selected==state['plus'] and ed.draft is state['plus_draft']
+            assert ed.page==0 and ed.key==7 and ed.keys[7].has_css_class('located-control')
+            assert ed.draft.dirty and app.name.get_text()=='Desk draft'
+            ed.shell.find_button.emit('clicked')
+            ed.get_visible_dialog().search.set_text('work volume dial 1')
+            ed.get_visible_dialog().search.emit('activate');state['phase']='locate-dial'
+        elif phase=='locate-dial':
+            if ed.get_visible_dialog() is not None:return True
+            assert ed.page==1 and ed.control_kind=='dial' and ed.dial_index==0
+            assert ed.touch_buttons[0].has_css_class('located-control')
+            assert ed.dial_buttons[0].has_css_class('located-control')
+            assert json.loads(ed.call('GetStatus')[0])['active_page']==0
+            ed.page=0;ed.control_kind='key';ed.key=7;ed.rebuild()
+            assert not ed.touch_buttons[0].has_css_class('located-control')
             ed.save(None);state['phase']=4
         elif phase==4:
             assert not ed.draft.dirty
@@ -88,7 +123,7 @@ def exercise():
         elif phase==7:
             status=json.loads(transport('ListDevices')[0]);assert status['history']==[8,False]
             assert ed is state['editor'];assert not ed.draft.dirty
-            (out/'native-profile-result.json').write_text(json.dumps({'status':'passed','checks':['single_workspace','stable_window_size','native_model_geometry','15th_key_edit_save','independent_draft_retention','separate_saves','native_model_sized_textures','touch_capabilities','scoped_home_brightness','verified_history_archive','legacy_plus_preview'],'physical_hid':False,'audio_access':False})+'\n')
+            (out/'native-profile-result.json').write_text(json.dumps({'status':'passed','checks':['single_workspace','stable_window_size','native_model_geometry','15th_key_edit_save','independent_draft_retention','find_saved_and_draft_controls','locate_without_changing_active_page','separate_saves','native_model_sized_textures','touch_capabilities','scoped_home_brightness','verified_history_archive','legacy_plus_preview'],'physical_hid':False,'audio_access':False})+'\n')
             state['phase']=8;app.quit();return False
         return True
     except Exception as e:

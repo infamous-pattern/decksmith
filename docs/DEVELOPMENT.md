@@ -1,72 +1,57 @@
-# Decksmith
+# Develop Decksmith
 
-**Open Control, Forged for Linux.**
+Use a source checkout for development. For everyday use, install a
+[signed release](install-decksmith.md).
 
-Linux-native control platform, with Stream Deck + as the first hardware target.
-This repository is the initial local Phase 0 foundation, not a completed application.
+## Build and check
 
-## Baseline status
-
-The original **Decksmith v0.4 documentation package** is imported and verified.
-The root README, PRD, architecture, repository strategy, and 11 ADRs are unchanged
-from the user-supplied ZIP. The archive and SHA-256 manifest are under `baseline/`.
-The approved **Maker’s Mark** reference sheet is imported separately under `brand/`;
-individual production icon exports remain to be prepared.
-See [baseline provenance](baseline-status.md) and [reconciliation](baseline-reconciliation.md).
-
-## Run locally
+Install [build dependencies](dependencies.md#building-from-source), then run
+from the repository root:
 
 ```sh
 cargo build --workspace --locked
-cargo run -p decksmithctl -- devices
-cargo run -p decksmithctl -- virtual info
-cargo run -p decksmithctl -- virtual emulate < examples/input.jsonl
-cargo run -p decksmithctl -- virtual resolve < examples/triggers.jsonl
-cargo run -p decksmithd -- --virtual-once
-```
-
-`devices` enumerates only USB VID 0x0fd9 / PID 0x0084 and checks read-only
-access. It sends no device commands. JSON includes any access error. Detection
-is not proof of event decoding, firmware queries, display output, or reconnect.
-Sandbox restrictions can prevent access even when the logged-in user has it.
-
-`virtual emulate` consumes timestamped raw events as JSON lines and emits them
-through the shared device interface. Indices are zero-based. Timestamps are
-caller-provided monotonic milliseconds. This is an in-process test device, not
-IPC into a running daemon. For semantic triggers, use `virtual resolve` with the explicit-clock script
-format in [trigger-resolver.md](trigger-resolver.md).
-
-## Workspace
-
-- `decksmith-core`: geometry and raw-event domain types.
-- `decksmith-device`: DeckDevice interface, VirtualDeck, Linux discovery and read-only probe; physical transport pending.
-- `apps/decksmith-cli` (`decksmithctl`): JSON discovery, geometry, and event emulation.
-- `apps/decksmith-daemon` (`decksmithd`): one-shot virtual harness; persistent runtime pending.
-
-GTK4/libadwaita Studio, SQLite, D-Bus, PipeWire integration, hot-plug handling,
-trigger resolution, login startup, and GNOME companion remain future implementation.
-No background service has been installed or enabled.
-
-## Check
-
-```sh
 ./scripts/check.sh
 ```
 
-`just check` delegates to the same gate if just is installed. Requires cargo-deny
-0.20.2 on PATH, or DECKSMITH_CARGO_DENY pointing at its executable. The gate runs
-formatting, Clippy, unit/integration tests and dependency policy. See [CI setup](ci.md).
-Rust 1.97.1 was used locally. On Codex's restricted filesystem, the Cargo advisory
-cache requires host execution; ordinary terminal use has no such task restriction.
+The shared gate runs formatting, Clippy, Rust tests, an isolated D-Bus
+regression, and dependency checks. See the [CI guide](ci.md) for requirements
+and native Studio checks. For the optional Homebridge integration, run
+`bash scripts/check_companion.sh` using the [clean-checkout test setup](openhomeb-runtime.md#companion-checks-from-a-clean-checkout).
 
-Apache-2.0 was approved by the project owner on 2026-09-10; see
-[ADR-0012](adr/0012-project-license.md) and the root LICENSE. Packages remain
-marked `publish = false` during private incubation.
+## Try the virtual device
 
-See [Phase 0 checkpoint](phase-0-checkpoint.md) for evidence and next steps.
+```sh
+cargo run --locked -p decksmithctl -- virtual info
+cargo run --locked -p decksmithctl -- virtual emulate < examples/input.jsonl
+cargo run --locked -p decksmithctl -- virtual resolve < examples/triggers.jsonl
+cargo run --locked -p decksmithd -- --virtual-once
+```
 
-## Optional hardware adapter
+The emulation and trigger commands take timestamped JSON lines. They run
+without physical hardware and do not control a running desktop service.
+See [trigger semantics](trigger-resolver.md) and the
+[VirtualDeck hardware-in-loop decision](adr/0009-virtualdeck-hardware-in-loop.md).
 
-See [hardware-adapter.md](hardware-adapter.md) for the native build prerequisites,
-prepared live commands and remaining physical validation. The full quality gate now
-builds all features; this workstation uses ignored local/hardware-env.sh for headers.
+## Find your way around the source
+
+| Area | Location |
+|---|---|
+| Device geometry and raw event types | `crates/decksmith-core` |
+| Device interface, VirtualDeck, and Linux HID adapters | `crates/decksmith-device` |
+| Background controls, assignments, and rendering | `apps/decksmith-daemon` |
+| GTK4/libadwaita editor | `apps/decksmith-studio` |
+| Command-line client and virtual diagnostics | `apps/decksmith-cli` |
+| GNOME panel and foreground-app integration | `extensions` |
+| Runtime package and installation helpers | `packaging` and `scripts` |
+
+Build a local bundle with `python3 scripts/build-bundle.py`. The builder bundles
+documentation and assets listed in `packaging/runtime-files.txt` and records
+the source and file hashes. Follow [staged installation and recovery](installation.md)
+to try a bundle in isolation, and [release authenticity](release-authenticity.md)
+for signed distribution.
+
+[Contributing](../CONTRIBUTING.md) · [Technical architecture](TECHNICAL_ARCHITECTURE.md) ·
+[Roadmap](ROADMAP.md)
+
+The original design archive and provenance are kept in the source checkout
+under `baseline/` and `docs/baseline-status.md`.

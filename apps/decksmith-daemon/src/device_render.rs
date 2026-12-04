@@ -24,7 +24,7 @@ struct Job {
     full: bool,
 }
 pub enum Update {
-    Full(Frame),
+    Full(Frame, u16),
     Touch(Vec<u8>),
 }
 pub struct Reply {
@@ -192,12 +192,10 @@ fn run(owner: Arc<Shared>, current: Authority) {
                 return Err("stale_render_context");
             }
             if job.full {
-                cache
-                    .as_mut()
-                    .unwrap()
-                    .2
+                let renderer = &mut cache.as_mut().unwrap().2;
+                renderer
                     .frame_state(job.page, job.state)
-                    .map(Update::Full)
+                    .map(|frame| Update::Full(frame, renderer.monitor_key_mask(job.page)))
             } else {
                 cache
                     .as_mut()

@@ -1,4 +1,14 @@
-# Verified saved-profile history archives
+# Key history and verified profile archives
+
+## Restore one key in Studio
+
+Select a key in **Keys & Dials**, then open **Studio tools → Key history**.
+Compare the draft with the last saved key, or choose **Load previous backup**
+to inspect the previous verified layout. Use **Stage restore** beside the
+entry you want. The restore joins the current Deck's draft and supports Undo.
+**Save and Apply** applies the draft. [See how to review drafts.](USER_GUIDE.md#inspect-and-review-edits)
+
+## Saved-profile archive internals
 
 The explicit profile store still bounds its active generations to sixteen. An
 optional, **explicit** archive operation now keeps the newest two to eight

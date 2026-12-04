@@ -55,10 +55,11 @@ pub fn check() -> Result<serde_json::Value, &'static str> {
         helper("ptt_guard.py"),
         helper("launch.py"),
         helper("system_controls.py"),
+        helper("system_monitors.py"),
         helper("system_confirm.py"),
         helper("control_health.py"),
         root.join("assets/icons/tabler/catalog.json"),
-        root.join("brand/decksmith-makers-mark-brand-sheet.png"),
+        root.join("brand/decksmith-mark.png"),
     ] {
         if !path.is_file() {
             return Err("runtime_resource_missing");

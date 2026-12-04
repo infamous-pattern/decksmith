@@ -1,4 +1,7 @@
+import io
 import json
+from urllib.error import HTTPError
+from unittest.mock import patch
 import tempfile
 import unittest
 from pathlib import Path
@@ -50,3 +53,41 @@ class ConnectionTests(unittest.TestCase):
         request=opened.call_args.args[0]
         self.assertEqual(request.full_url,'http://127.0.0.1:5678/command')
         self.assertEqual(request.get_header('X-lab-token'),'B'*40)
+
+    def test_catalog_status_fields_are_optional_and_validated(self):
+        import io
+        from unittest.mock import patch
+        self.write()
+        client = LabClient(self.path)
+        old = {'available': False, 'items': []}
+        new = dict(old, bridge_status='reachable', discovery_status='sign_in_required')
+        for data in (old, new):
+            with patch.object(client.opener, 'open', return_value=io.BytesIO(json.dumps(data).encode())):
+                self.assertEqual(client.catalog(), data)
+        invalid = dict(new, bridge_status={'unexpected': True})
+        with patch.object(client.opener, 'open', return_value=io.BytesIO(json.dumps(invalid).encode())):
+            with self.assertRaisesRegex(ValueError, 'Homebridge observation'):
+                client.catalog()
+
+    def test_catalog_exact_lookup_requires_the_requested_id(self):
+        self.write()
+        client = LabClient(self.path)
+        identity = 'b' * 64
+        data = {'available': True, 'items': [], 'complete': False,
+                'saved_accessory': {'id': identity, 'status': 'missing'}}
+        with patch.object(client.opener, 'open', return_value=io.BytesIO(json.dumps(data).encode())) as opened:
+            self.assertEqual(client.catalog(identity), data)
+        self.assertEqual(opened.call_args.args[0].full_url, client.url + '/catalog?accessory=' + identity)
+        for invalid in (dict(data, available=False), dict(data, saved_accessory={'id': 'c'*64, 'status': 'missing'})):
+            with (patch.object(client.opener, 'open', return_value=io.BytesIO(json.dumps(invalid).encode())),
+                  self.assertRaisesRegex(ValueError, 'saved accessory observation')):
+                client.catalog(identity)
+
+    def test_catalog_falls_back_to_older_companion(self):
+        self.write()
+        client = LabClient(self.path)
+        error = HTTPError(client.url, 404, 'Not Found', {}, None)
+        old = {'available': True, 'items': []}
+        with patch.object(client.opener, 'open', side_effect=[error, io.BytesIO(json.dumps(old).encode())]) as opened:
+            self.assertEqual(client.catalog('a'*64), old)
+        self.assertEqual(opened.call_args.args[0].full_url, client.url + '/catalog')

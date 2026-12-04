@@ -59,6 +59,40 @@ class ProfileClientTests(unittest.TestCase):
         self.assertIsNotNone(save_reason(True,False,False,{'workspace_only':True,'running':False}))
 
 class PermanentClientTests(unittest.TestCase):
+    def test_conditional_preview_keeps_device_and_surface_and_falls_back_once(self):
+        from gi.repository import Gio
+
+        calls = []
+        def transport(method, args):
+            calls.append((method, args.unpack()))
+            if method == 'PreviewIfChanged':
+                raise Gio.DBusError.new_for_dbus_error('org.freedesktop.DBus.Error.UnknownMethod', 'old daemon')
+            return b'legacy image'
+
+        transport.permanent = True
+        client = DeviceClient({'id': 'a'*32, 'model': 'plus', 'name': 'Desk', 'brightness': 50}, transport)
+        for token in ('known', ''):
+            self.assertEqual(client.preview_frame('{}', 1, True, token), (b'legacy image', 'virtual-lab', ''))
+        self.assertEqual(calls, [
+            ('PreviewIfChanged', ('a'*32, '{}', 1, True, 'known')),
+            ('Preview', ('a'*32, '{}', 1, True)),
+            ('Preview', ('a'*32, '{}', 1, True)),
+        ])
+
+    def test_conditional_preview_decodes_empty_and_packed_frames(self):
+        from gi.repository import Gio, GLib
+        from profile_client import _transport
+        from unittest.mock import Mock, patch
+
+        bus = Mock()
+        pixels = bytes([13, 25, 47]) * 800 * 100
+        with patch.object(Gio, 'bus_get_sync', return_value=bus):
+            for frame in (pixels, b''):
+                bus.call_sync.return_value = GLib.Variant('(say)', ('frame-1', frame))
+                result = _transport('bus', '/path', 'interface', 'PreviewIfChanged')
+                self.assertEqual(result, ('frame-1', frame))
+                self.assertIsInstance(result[1], bytes)
+
     def test_permanent_test_and_previous_backup_keep_explicit_owner(self):
         from gi.repository import GLib
         calls=[]

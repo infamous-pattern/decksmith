@@ -4,7 +4,7 @@
 signed downloads and installation in one helper.
 
 **Alternative: [Manual Installation](v1.5-verified-installation.md)** — individual
-steps for the published Fedora `v1.5.1` downloads and provenance checks. This page also covers
+steps for the published Fedora V1.5.2 download and provenance checks. This page also covers
 dependencies, USB access, recovery and the retained preview installer. Its
 preview shortcut installs preview.3, not V1.
 
@@ -13,6 +13,10 @@ It is not an RPM. Obtain an accepted artifact and verify its provenance using
 the [release procedure](release-authenticity.md) before installing it. The bundle
 contains the daemon, command-line client, native editor, helpers, artwork, fonts,
 icons and documentation; it does not need the source checkout after installation.
+The build reads the explicit list in `packaging/runtime-files.txt` and adds
+the native binaries and compiled translations. Add new runtime resources
+and their notices to that list. `release.json` records the source revision
+and hashes every shipped file.
 The current build targets Fedora 44 x86_64. Other distributions/architectures need
 separate builds and verification. A fresh Fedora44 Workstation VM has passed
 [clean runtime acceptance](clean-fedora-acceptance.md); guest physical USB access

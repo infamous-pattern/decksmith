@@ -1,5 +1,9 @@
 # First native control panel
 
+These notes describe the original control panel. For the redesigned Studio,
+see the [User Guide](USER_GUIDE.md#workspace-navigation) and
+[interface tour](interface-tour.md#redesigned-studio).
+
 This records the initial panel checkpoint. The subsequent [visual editor](visual-editor.md) adds page/key editing and My layout.
 
 Open Decksmith from the application menu, or run:

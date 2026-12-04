@@ -231,7 +231,11 @@ struct SystemControl {
 fn commands(mut values: Vec<String>) -> Result<Vec<String>> {
     values.sort();
     values.dedup();
-    if values.len() > 12 || values.iter().any(|s| !crate::system_actions::valid(s)) {
+    if values.len() > 44
+        || values
+            .iter()
+            .any(|s| !crate::system_actions::valid(s) && !crate::display_actions::valid_status(s))
+    {
         return Err("invalid_system_commands");
     }
     Ok(values)

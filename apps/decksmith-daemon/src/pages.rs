@@ -1,5 +1,8 @@
 //! Validated saved pages with local navigation actions only.
-use decksmith_core::{RawEvent, TouchGesture, device_model::DeviceModel};
+use decksmith_core::{
+    RawEvent, TouchGesture,
+    device_model::{ControlAddress, DeviceModel},
+};
 use decksmith_device::{DeckDevice, DeviceError};
 use serde::{Deserialize, Serialize};
 
@@ -69,6 +72,43 @@ enum Rotation {
     None,
     Volume,
     Brightness,
+    MonitorBrightness,
+    NightLightWarmth,
+    DesktopZoom,
+}
+impl Rotation {
+    fn display_control(self) -> Option<crate::display_actions::Control> {
+        use crate::display_actions::Control;
+        match self {
+            Self::MonitorBrightness => Some(Control::Brightness),
+            Self::NightLightWarmth => Some(Control::Warmth),
+            Self::DesktopZoom => Some(Control::Zoom),
+            _ => None,
+        }
+    }
+
+    fn action(
+        self,
+        audio_target: Option<&str>,
+        display_target: Option<&str>,
+        percent: i16,
+    ) -> Action {
+        match self {
+            Self::None => Action::None,
+            Self::Volume => audio_target.map_or(Action::VolumeAdjust { percent }, |target| {
+                Action::AudioAdjust {
+                    target: target.into(),
+                    percent,
+                }
+            }),
+            Self::Brightness => Action::BrightnessAdjust { percent },
+            display => Action::Display {
+                control: display.display_control().expect("display rotation"),
+                target: display_target.map(str::to_owned),
+                amount: percent,
+            },
+        }
+    }
 }
 #[derive(Clone, Copy, Default, PartialEq, Eq, Deserialize, Serialize)]
 #[serde(rename_all = "snake_case")]
@@ -104,6 +144,8 @@ struct Dial {
     press: Action,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     audio_target: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    display_target: Option<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     media_player: Option<String>,
 }
@@ -210,6 +252,12 @@ pub enum Action {
     System {
         command: String,
     },
+    Display {
+        control: crate::display_actions::Control,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        target: Option<String>,
+        amount: i16,
+    },
     None,
     GoToPage {
         page: u8,
@@ -279,6 +327,7 @@ pub struct TouchState {
     pub system: crate::system_actions::States,
     pub feedback: Vec<crate::feedback::Notice>,
     pub levels: crate::meter::Levels,
+    pub(crate) monitors: crate::system_monitors::Readings,
     pub audio: Option<Option<crate::audio::State>>,
     pub brightness: Option<u8>,
     pub targets: Vec<(String, Option<crate::audio::State>)>,
@@ -286,11 +335,12 @@ pub struct TouchState {
 
 #[derive(Clone, PartialEq, Eq)]
 struct StripKey {
-    plugin: Option<crate::plugin_runtime::State>,
+    plugin: Option<u64>,
     page: u8,
     audio: Option<crate::audio::State>,
     brightness: Option<u8>,
     targets: Vec<(String, Option<crate::audio::State>)>,
+    display_levels: [Option<crate::system_actions::State>; 4],
 }
 type ResolvedDials = [std::sync::Arc<Dial>; 4];
 
@@ -301,6 +351,7 @@ pub struct Pages {
     last_failure: Option<(crate::feedback::Notice, std::time::Instant)>,
     strip_cache: std::cell::RefCell<Option<(StripKey, Vec<u8>)>>,
     levels: crate::meter::Levels,
+    monitors: crate::system_monitors::Readings,
     pub index: u8,
     logo: Option<Vec<u8>>,
     config: Config,
@@ -327,6 +378,7 @@ pub(crate) struct ModelControls {
 }
 struct ControlPage {
     keys: Vec<Action>,
+    monitors: crate::system_monitors::Subscriptions,
     dials: Option<[DialControl; 4]>,
 }
 struct DialControl {
@@ -334,15 +386,58 @@ struct DialControl {
     rotation: Rotation,
     step: u8,
     target: Option<String>,
+    display_target: Option<String>,
     plugin: Option<crate::plugin_binding::Binding>,
     tap: bool,
 }
 impl ModelControls {
+    /// Display the volume target of the saved control, using its effective page override.
+    pub(crate) fn audio_target(&self, page: u8, control: ControlAddress) -> Option<&str> {
+        fn target(action: &Action) -> Option<&str> {
+            match action {
+                Action::AudioAdjust { target, .. }
+                | Action::AudioMute { target }
+                | Action::AudioSelect { target }
+                | Action::PushToTalk { target } => Some(target),
+                Action::VolumeUp | Action::VolumeDown | Action::MuteToggle => {
+                    Some("default_output")
+                }
+                _ => None,
+            }
+        }
+
+        let row = self.pages.get(usize::from(page))?;
+        match control {
+            ControlAddress::Key(index) => target(row.keys.get(usize::from(index))?),
+            ControlAddress::DialRotation(index) => {
+                if let Some(dials) = &row.dials {
+                    let dial = dials.get(usize::from(index))?;
+                    match dial.rotation {
+                        _ if dial.plugin.is_some() => None,
+                        Rotation::Volume => {
+                            Some(dial.target.as_deref().unwrap_or("default_output"))
+                        }
+                        Rotation::None => target(&dial.press),
+                        _ => None,
+                    }
+                } else if self.audio_dial && index == 0 {
+                    Some("default_output")
+                } else {
+                    None
+                }
+            }
+            _ => None,
+        }
+    }
+
     pub(crate) fn provider_pages(&self) -> Vec<crate::saved_native::Page> {
         self.pages
             .iter()
             .map(|page| {
-                let mut providers = crate::saved_native::Page::default();
+                let mut providers = crate::saved_native::Page {
+                    monitors: page.monitors.clone(),
+                    ..Default::default()
+                };
                 for key in &page.keys {
                     providers.action(key.clone());
                     if let Action::AudioSelect { target } | Action::PushToTalk { target } = key {
@@ -376,13 +471,11 @@ impl ModelControls {
                             providers.audio.insert(target.clone());
                             providers.meters.insert(target);
                         }
-                        if matches!(dial.rotation, Rotation::Volume) && dial.plugin.is_none() {
-                            providers.action(dial.target.as_ref().map_or(
-                                Action::VolumeAdjust { percent: 1 },
-                                |target| Action::AudioAdjust {
-                                    target: target.clone(),
-                                    percent: 1,
-                                },
+                        if dial.plugin.is_none() {
+                            providers.action(dial.rotation.action(
+                                dial.target.as_deref(),
+                                dial.display_target.as_deref(),
+                                1,
                             ));
                         }
                     }
@@ -447,17 +540,11 @@ impl ModelControls {
                             ticks: percent,
                         })
                     } else {
-                        match d.rotation {
-                            Rotation::None => None,
-                            Rotation::Brightness => Some(Action::BrightnessAdjust { percent }),
-                            Rotation::Volume => Some(d.target.as_ref().map_or(
-                                Action::VolumeAdjust { percent },
-                                |target| Action::AudioAdjust {
-                                    target: target.clone(),
-                                    percent,
-                                },
-                            )),
-                        }
+                        Some(d.rotation.action(
+                            d.target.as_deref(),
+                            d.display_target.as_deref(),
+                            percent,
+                        ))
                     }
                 } else if self.audio_dial && *index == 0 {
                     Some(Action::VolumeAdjust {
@@ -584,6 +671,7 @@ impl Config {
                             rotation: dial.rotation,
                             step: dial.step,
                             target: dial.audio_target.clone(),
+                            display_target: dial.display_target.clone(),
                             plugin: dial.plugin_rotation.clone(),
                             tap: matches!(dial.rotation, Rotation::Volume)
                                 || matches!(
@@ -593,7 +681,19 @@ impl Config {
                         }
                     })
                 });
-                ControlPage { keys, dials }
+                use crate::system_monitors::{Display, Subscriptions, Target};
+                let mut monitors = Subscriptions::new();
+                for binding in page.keys.iter().filter_map(|key| key.plugin.as_ref()) {
+                    if let Some(target) = Target::from_binding(binding) {
+                        *monitors.entry(target).or_default() |=
+                            Display::from_binding(binding) != Some(Display::Number);
+                    }
+                }
+                ControlPage {
+                    keys,
+                    dials,
+                    monitors,
+                }
             })
             .collect();
         ModelControls {
@@ -636,21 +736,11 @@ impl Config {
             if let Some(binding) = &dial.plugin_rotation {
                 bindings.push(binding.clone());
             } else {
-                let action = match dial.rotation {
-                    Rotation::None => Action::None,
-                    Rotation::Brightness => Action::BrightnessAdjust {
-                        percent: dial.step.into(),
-                    },
-                    Rotation::Volume => match &dial.audio_target {
-                        Some(target) => Action::AudioAdjust {
-                            target: target.clone(),
-                            percent: dial.step.into(),
-                        },
-                        None => Action::VolumeAdjust {
-                            percent: dial.step.into(),
-                        },
-                    },
-                };
+                let action = dial.rotation.action(
+                    dial.audio_target.as_deref(),
+                    dial.display_target.as_deref(),
+                    dial.step.into(),
+                );
                 bindings.push(crate::action_contract::builtin(&action, None)?);
             }
         }
@@ -751,6 +841,14 @@ impl Config {
                 {
                     return Err("invalid_audio_target");
                 }
+                let target = dial.display_target.as_deref();
+                if dial
+                    .rotation
+                    .display_control()
+                    .map_or(target.is_some(), |control| !control.valid(target, 1))
+                {
+                    return Err("invalid_display_action");
+                }
                 if !valid_label(&dial.label)
                     || !(1..=10).contains(&dial.step)
                     || !matches!(
@@ -763,6 +861,11 @@ impl Config {
                             | Action::MediaPlayPause
                             | Action::MediaNext
                             | Action::MediaPrevious
+                            | Action::Display {
+                                control: crate::display_actions::Control::ZoomToggle,
+                                amount: 0,
+                                target: None,
+                            }
                     )
                 {
                     return Err("invalid_dial");
@@ -844,6 +947,13 @@ impl Config {
         for page in &mut config.pages {
             for key in &mut page.keys {
                 match &key.action {
+                    Action::Display {
+                        control,
+                        target,
+                        amount,
+                    } if !control.valid(target.as_deref(), *amount) => {
+                        return Err("invalid_display_action");
+                    }
                     Action::System { command } if !crate::system_actions::valid(command) => {
                         return Err("invalid_system_action");
                     }
@@ -948,13 +1058,11 @@ impl Pages {
             .iter()
             .any(|page| page.keys.iter().any(|key| key.artwork.is_some()))
         {
-            let image = image::load_from_memory(include_bytes!(
-                "../../../brand/decksmith-makers-mark-brand-sheet.png"
-            ))
-            .map_err(|_| "brand_image_failed")?;
+            let image =
+                image::load_from_memory(include_bytes!("../../../brand/decksmith-mark.png"))
+                    .map_err(|_| "brand_image_failed")?;
             Some(
                 image
-                    .crop_imm(840, 48, 212, 212)
                     .resize_exact(120, 120, image::imageops::FilterType::Lanczos3)
                     .to_rgb8()
                     .into_raw(),
@@ -980,6 +1088,7 @@ impl Pages {
             audio_shown: None,
             plugin_shown: None,
             levels: Default::default(),
+            monitors: Default::default(),
             strip_cache: Default::default(),
         })
     }
@@ -1028,6 +1137,7 @@ impl Pages {
                     },
                     appearance: None,
                     audio_target: None,
+                    display_target: None,
                     media_player: None,
                 }
             })
@@ -1062,18 +1172,14 @@ impl Pages {
                             ticks: percent,
                         });
                     }
-                    match dial.rotation {
-                        Rotation::None => None,
-                        Rotation::Volume => Some(if let Some(target) = &dial.audio_target {
-                            Action::AudioAdjust {
-                                target: target.clone(),
-                                percent,
-                            }
-                        } else {
-                            Action::VolumeAdjust { percent }
-                        }),
-                        Rotation::Brightness => Some(Action::BrightnessAdjust { percent }),
+                    if matches!(dial.rotation, Rotation::None) {
+                        return None;
                     }
+                    Some(dial.rotation.action(
+                        dial.audio_target.as_deref(),
+                        dial.display_target.as_deref(),
+                        percent,
+                    ))
                 } else if self.config.audio_dial && *index == 0 {
                     Some(Action::VolumeAdjust {
                         percent: (*ticks).clamp(-20, 20),
@@ -1428,10 +1534,17 @@ impl Pages {
                 if let Action::System { command } = &k.action {
                     Some(command.clone())
                 } else {
-                    None
+                    crate::display_actions::status_key(&k.action)
                 }
             })
             .collect();
+        if let Some(dials) = self.effective_dials() {
+            commands.extend(dials.iter().filter_map(|dial| {
+                dial.rotation
+                    .display_control()?
+                    .status_key(dial.display_target.as_deref())
+            }));
+        }
         commands.sort();
         commands.dedup();
         commands
@@ -1583,10 +1696,49 @@ impl Pages {
             system: self.system.clone(),
             feedback: self.device_feedback(),
             levels: self.levels.clone(),
+            monitors: self.monitors.clone(),
             audio: self.audio_shown,
             brightness: self.brightness,
             targets: self.target_states.clone(),
         }
+    }
+
+    pub(crate) fn monitor_key_mask(&self, page: u8) -> u16 {
+        self.config.pages[usize::from(page)]
+            .keys
+            .iter()
+            .enumerate()
+            .fold(0, |mask, (index, key)| {
+                if key
+                    .plugin
+                    .as_ref()
+                    .is_some_and(|binding| binding.provider == crate::system_monitors::PROVIDER)
+                {
+                    mask | 1u16.checked_shl(index as u32).unwrap_or(0)
+                } else {
+                    mask
+                }
+            })
+    }
+
+    pub(crate) fn preview_plugin_revision(&self, page: u8, touch: bool) -> Option<u64> {
+        let page = usize::from(page);
+        let uses_plugin = if touch {
+            self.resolved_dials
+                .get(page)?
+                .as_ref()?
+                .iter()
+                .any(|dial| dial.plugin_rotation.is_some())
+        } else {
+            self.config.pages.get(page)?.keys.iter().any(|key| {
+                key.plugin.as_ref().is_some_and(|binding| {
+                    binding.schema == 2 && binding.provider != crate::system_monitors::PROVIDER
+                })
+            })
+        };
+        uses_plugin
+            .then(crate::plugin_runtime::preview_revision)
+            .flatten()
     }
 
     /// Read-only draft rendering with the same image function used by hardware.
@@ -1596,6 +1748,7 @@ impl Pages {
         self.last_failure = None;
         self.target_states = state.targets;
         self.system = state.system;
+        self.monitors = state.monitors;
         let page = self
             .config
             .pages
@@ -1646,11 +1799,15 @@ impl Pages {
 
     fn dial_strip(&self, audio: Option<crate::audio::State>) -> Vec<u8> {
         let key = StripKey {
-            plugin: crate::plugin_runtime::state(),
+            plugin: self.preview_plugin_revision(self.index, true),
             page: self.index,
             audio,
             brightness: self.brightness,
             targets: self.target_states.clone(),
+            display_levels: std::array::from_fn(|index| {
+                let dial = &self.effective_dials()?[index];
+                self.dial_display_state(dial).cloned()
+            }),
         };
         let mut cache = self.strip_cache.borrow_mut();
         if cache.as_ref().is_none_or(|(k, _)| *k != key) {
@@ -1812,6 +1969,14 @@ impl Pages {
             default
         }
     }
+    fn dial_display_state(&self, dial: &Dial) -> Option<&crate::system_actions::State> {
+        let key = dial
+            .rotation
+            .display_control()?
+            .status_key(dial.display_target.as_deref())?;
+        self.system.get(&key).filter(|state| state.available)
+    }
+
     fn dial_strip_base(&self, audio: Option<crate::audio::State>) -> Vec<u8> {
         let mut strip = [30, 34, 39].repeat(800 * 100);
         if let Some(dials) = &self.effective_dials() {
@@ -1862,6 +2027,9 @@ impl Pages {
                                 .unwrap_or("--".into()),
                             _ => "--".into(),
                         },
+                        _ => self
+                            .dial_display_state(dial)
+                            .map_or_else(|| "Unavailable".into(), |state| state.text.clone()),
                     }
                 };
                 let mut style =
@@ -1886,7 +2054,11 @@ impl Pages {
                     }) || matches!(dial.press, Action::PushToTalk { .. }));
                 let meter_only = dial.display_style == DisplayStyle::SingleArc && audio_control;
                 let gauge = dial.display_style != DisplayStyle::Bar
-                    && (audio_control || matches!(dial.rotation, Rotation::Brightness));
+                    && (audio_control
+                        || matches!(
+                            dial.rotation,
+                            Rotation::Brightness | Rotation::MonitorBrightness
+                        ));
                 let value_color = if audio_control && audio.is_some_and(|state| state.muted) {
                     [255, 75, 85]
                 } else if live {
@@ -1915,7 +2087,10 @@ impl Pages {
                 let level = match dial.rotation {
                     Rotation::Volume => audio.map(|state| state.percent.min(100) as u8),
                     Rotation::Brightness => self.brightness,
-                    Rotation::None => None,
+                    Rotation::MonitorBrightness => self
+                        .dial_display_state(dial)
+                        .and_then(|state| state.text.strip_suffix('%')?.parse().ok()),
+                    _ => None,
                 };
                 if meter_only {
                     crate::dial_gauge::draw_meter_base(&mut panel);
@@ -1930,7 +2105,10 @@ impl Pages {
                         audio_control && audio.is_some_and(|state| state.muted),
                         audio_control,
                     );
-                } else if !matches!(dial.rotation, Rotation::None) {
+                } else if matches!(
+                    dial.rotation,
+                    Rotation::Volume | Rotation::Brightness | Rotation::MonitorBrightness
+                ) {
                     crate::level_bar::draw(
                         &mut panel,
                         level,
@@ -1982,12 +2160,15 @@ impl Pages {
                         },
                     );
                 }
-                if matches!(dial.rotation, Rotation::Brightness) {
+                if matches!(
+                    dial.rotation,
+                    Rotation::Brightness | Rotation::MonitorBrightness
+                ) {
                     crate::audio_icon::draw_styled(
                         &mut panel,
                         crate::audio_icon::Kind::Brightness,
                         false,
-                        self.brightness.is_some(),
+                        level.is_some(),
                         style.color,
                         style.background,
                         None,
@@ -2024,7 +2205,7 @@ impl Pages {
     }
     fn key_image(&self, page: &Page, key: &Key) -> Vec<u8> {
         let live_label = if let Some(binding) = &key.plugin {
-            if binding.schema == 2 {
+            if binding.provider != crate::system_monitors::PROVIDER && binding.schema == 2 {
                 Some(format!(
                     "{} {}",
                     key.label,
@@ -2042,6 +2223,15 @@ impl Pages {
             } else {
                 None
             }
+        } else if let Action::Display {
+            control: crate::display_actions::Control::ZoomToggle,
+            ..
+        } = &key.action
+        {
+            crate::display_actions::status_key(&key.action)
+                .and_then(|id| self.system.get(&id))
+                .filter(|state| state.available)
+                .map(|state| format!("{} {}", key.label, if state.active { "On" } else { "Off" }))
         } else {
             None
         };
@@ -2180,25 +2370,87 @@ impl Pages {
                 }
             }
         }
+        let monitor = key
+            .plugin
+            .as_ref()
+            .filter(|binding| binding.provider == crate::system_monitors::PROVIDER);
         if style.position != LabelPosition::Hidden {
             let anchor = match style.position {
                 LabelPosition::Top => 0,
                 LabelPosition::Bottom => 2,
+                _ if monitor.is_some() => 0,
                 _ => 1,
             };
             crate::key_text::draw_styled(
                 &mut rgb,
                 label,
                 anchor,
-                has_artwork,
+                has_artwork || monitor.is_some(),
                 style.backing,
                 style.color,
                 style.typography(),
             );
         }
+        if let Some(binding) = monitor {
+            use crate::system_monitors::{Appearance, Display, HISTORY_SAMPLES, Reading, Target};
+            let target = Target::from_binding(binding);
+            let observation = target.as_ref().and_then(|target| self.monitors.get(target));
+            let value = observation.map_or_else(
+                || {
+                    if target.is_some() {
+                        &Reading::Pending
+                    } else {
+                        &Reading::Unavailable
+                    }
+                },
+                |observation| &observation.reading,
+            );
+            let display = Display::from_binding(binding).unwrap_or_default();
+            let appearance = Appearance::from_binding(binding).unwrap_or_default();
+            let color = appearance.color.map(LabelColor::rgb);
+            let captions = value.captions(target.as_ref());
+            let position = (
+                style.position != LabelPosition::Hidden,
+                style.position == LabelPosition::Bottom,
+            );
+            if display != Display::Number
+                && let Some(sample) = value.chart_sample()
+            {
+                let history = observation
+                    .and_then(|o| o.history.as_deref())
+                    .unwrap_or(std::slice::from_ref(&sample));
+                crate::key_text::draw_monitor_chart(
+                    &mut rgb,
+                    captions,
+                    crate::key_text::MonitorPlot {
+                        history,
+                        distribution: display == Display::Histogram,
+                        sample_window: HISTORY_SAMPLES,
+                        ceiling: value.chart_ceiling(history),
+                    },
+                    position,
+                    color,
+                    appearance.bold,
+                );
+            } else {
+                crate::key_text::draw_monitor(
+                    &mut rgb,
+                    captions,
+                    position.0,
+                    position.1,
+                    color.unwrap_or(style.color),
+                    appearance.bold,
+                );
+            }
+        }
 
-        if let Action::System { command } = &key.action {
-            let state = self.system.get(command);
+        let display_status = crate::display_actions::status_key(&key.action);
+        let status_key = match &key.action {
+            Action::System { command } => Some(command.as_str()),
+            _ => display_status.as_deref(),
+        };
+        if let Some(status_key) = status_key {
+            let state = self.system.get(status_key);
             let color = match state {
                 Some(s) if s.available && s.active => [90, 230, 120],
                 Some(s) if s.available => [150, 150, 150],
@@ -2408,6 +2660,21 @@ fn frame(width: usize, height: usize, label: &str, bg: [u8; 3]) -> Vec<u8> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn runtime_mark_matches_approved_reference_crop() {
+        let sheet = image::load_from_memory(include_bytes!(
+            "../../../brand/decksmith-makers-mark-brand-sheet.png"
+        ))
+        .unwrap();
+        let mark =
+            image::load_from_memory(include_bytes!("../../../brand/decksmith-mark.png")).unwrap();
+        assert_eq!(
+            mark.to_rgba8(),
+            sheet.crop_imm(840, 48, 212, 212).to_rgba8()
+        );
+    }
+
     #[test]
     fn alpha_bounds_cover_visible_pixels_without_including_transparent_edges() {
         let mut icon = image::RgbaImage::new(8, 7);

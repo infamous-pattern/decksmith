@@ -12,6 +12,10 @@ LABELS = {
 }
 
 def default_label(action, pages):
+    if action['type']=='display':
+        from display_controls import key_label
+        from text_labels import generated_label
+        return generated_label(key_label(action), 'Display control')
     if action['type']=='system':
         from system_controls import LABELS as SYSTEM_LABELS
         return SYSTEM_LABELS.get(action.get('command'),'System')

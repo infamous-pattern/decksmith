@@ -104,6 +104,12 @@ impl Client {
         self.request(serde_json::json!({"execute":command}))
             .map(|_| ())
     }
+    pub fn execute_display(&mut self, action: &crate::pages::Action) -> Result<(), &'static str> {
+        self.checked = None;
+        self.request(serde_json::json!({"display":action}))
+            .map(|_| ())
+    }
+
     pub fn read(&mut self, commands: &[String]) -> States {
         if commands.is_empty() {
             self.process = None;

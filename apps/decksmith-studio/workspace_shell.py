@@ -1,5 +1,13 @@
 """Native workspace. One editor, one draft, no hidden duplicate previews."""
+from concurrent.futures import ThreadPoolExecutor
+import json
+
 from gi.repository import Adw, Gtk, Gdk, Gio, GLib, Pango
+from deck_overview import DeckOverview
+from editor_model import Draft
+from find_controls import FindControls, controls
+from studio_edits import stage_keys
+import studio_tools
 from i18n import gettext as tr
 from validation_announcements import ValidationAnnouncements
 from scroll_cues import ScrollCues
@@ -9,35 +17,70 @@ SECTIONS=(('home',tr('Home'),'go-home-symbolic'),('pages',tr('Pages'),'view-list
           ('plugins',tr('Plugins'),'application-x-addon-symbolic'),('about',tr('About'),'help-about-symbolic'))
 TIPS={'home':tr('Device status, startup and brightness.'),'pages':tr('Organize pages and assign applications.'),
       'keys':tr('Edit keys, dials and the touch strip.'),
-      'plugins':tr('Plugin support is planned for a future release.'),'about':tr('Project information, user guide and support.')}
+      'plugins':tr('Manage Homebridge and assign system monitors.'),'about':tr('Project information, user guide and support.')}
 
 class WorkspaceShell:
     def __init__(self,ed,owner,toolbar,header,outer,page_scroll,preview_scroll,mode_row,intro,theme_button,layout_menu):
         self.ed=ed;self.owner=owner;self.status={};self.section='home';self.changing_page=False;self.loading_layout=False
+        self.find_pool = None
+        self.locate_timer = 0
+        self.located = ()
+        self.locate_context = None
         # Preserve Editor's monitor-aware default size. A fixed 1280x860
         # workspace can exceed the logical work area under GNOME display scale.
         ed.set_modal(False);ed.set_transient_for(None)
         ed.add_css_class('decksmith-workspace')
-        self.css=Gtk.CssProvider();self.style=Adw.StyleManager.get_default()
-        self.style_handler=self.style.connect('notify::dark',lambda *_:self.colors())
+        self.css=Gtk.CssProvider()
         self.colors();Gtk.StyleContext.add_provider_for_display(Gdk.Display.get_default(),self.css,Gtk.STYLE_PROVIDER_PRIORITY_USER+4)
         # Move existing controls, never create a second draft or preview worker.
         ed.body.remove(page_scroll);ed.body.remove(preview_scroll)
         toolbar.set_content(None);ed.set_content(None)
         self.root=Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL)
-        nav=Gtk.Box(orientation=Gtk.Orientation.VERTICAL,spacing=8,width_request=176)
+        self.sidebar=nav=Gtk.Box(orientation=Gtk.Orientation.VERTICAL,spacing=8,width_request=176)
         nav.set_hexpand(False);nav.add_css_class('ds-sidebar');self.root.append(nav)
-        brand=Gtk.Label(label='Decksmith',xalign=0);brand.add_css_class('title-3');brand.set_margin_bottom(24);nav.append(brand)
+        self.brand=Gtk.Label(label='Decksmith',xalign=0);self.brand.add_css_class('title-3');self.brand.set_margin_bottom(24);nav.append(self.brand)
         self.nav={};self.nav_labels={}
         for name,label,icon in SECTIONS:
             b=Gtk.ToggleButton(tooltip_text=TIPS[name]+' · Alt+'+str(len(self.nav)+1));row=Gtk.Box(spacing=10)
-            row.append(Gtk.Image.new_from_icon_name(icon));caption=Gtk.Label(label=label,xalign=0,hexpand=True);row.append(caption);self.nav_labels[name]=(caption,label)
+            row.append(Gtk.Image.new_from_icon_name(icon));caption=Gtk.Label(label=label,xalign=0,hexpand=True,ellipsize=Pango.EllipsizeMode.END);row.append(caption);self.nav_labels[name]=(caption,label)
+            b.update_property([Gtk.AccessibleProperty.LABEL], [label])
             b.set_child(row);b.add_css_class('ds-nav');b.add_css_class('section-'+name)
             b.connect('clicked',lambda _b,n=name:self.navigate(n));nav.append(b);self.nav[name]=b
-        spacer=Gtk.Box(vexpand=True);nav.append(spacer)
-        slogan=Gtk.Label(label='Open Control.\nForged for Linux.',xalign=0);slogan.add_css_class('dim-label');slogan.add_css_class('caption');nav.append(slogan)
         right=Gtk.Box(orientation=Gtk.Orientation.VERTICAL,hexpand=True,vexpand=True);right.add_css_class('ds-main');self.root.append(right)
         top=Adw.HeaderBar();top.set_show_start_title_buttons(False);right.append(top)
+        self.find_button = Gtk.Button(icon_name='system-search-symbolic', tooltip_text=tr('Find Anything · Ctrl+K'))
+        self.find_button.update_property([Gtk.AccessibleProperty.LABEL], [tr('Find Anything')])
+        self.find_button.connect('clicked', self.open_find)
+        top.pack_start(self.find_button)
+        self.all_decks_button = Gtk.Button(
+            icon_name='view-grid-symbolic', tooltip_text=tr('All Decks'))
+        self.all_decks_button.update_property([Gtk.AccessibleProperty.LABEL], [tr('All Decks')])
+        self.all_decks_button.connect('clicked', self.open_all_decks)
+        top.pack_start(self.all_decks_button)
+        self.studio_menu = Gtk.MenuButton(icon_name='view-more-symbolic', tooltip_text=tr('Studio tools'))
+        self.studio_menu.update_property([Gtk.AccessibleProperty.LABEL], [tr('Studio tools')])
+        actions_popover = Gtk.Popover()
+        action_list = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=4)
+        for edge in ('top', 'bottom', 'start', 'end'):
+            getattr(action_list, f'set_margin_{edge}')(8)
+        self.studio_buttons = {}
+        for label, action in (
+            ('Quick control map', studio_tools.live_map),
+            ('Where used', studio_tools.where_used),
+            ('Why this page?', studio_tools.page_reason),
+            ('Rehearse layout', studio_tools.rehearse),
+            ('Style keys', studio_tools.bulk_style),
+            ('Key history', studio_tools.key_history),
+            ('Review changes', studio_tools.review_changes),
+        ):
+            item = Gtk.Button(label=tr(label), halign=Gtk.Align.FILL)
+            item.add_css_class('flat')
+            item.connect('clicked', self.open_studio_tool, action)
+            action_list.append(item)
+            self.studio_buttons[label] = item
+        actions_popover.set_child(action_list)
+        self.studio_menu.set_popover(actions_popover)
+        top.pack_start(self.studio_menu)
         device=Gtk.Box(orientation=Gtk.Orientation.VERTICAL,spacing=3)
         self.device_menu=Gtk.MenuButton(label='Stream Deck +',tooltip_text='Choose Device · current device. Independent multi-device control is planned.')
         pop=Gtk.Popover();info=Gtk.Box(orientation=Gtk.Orientation.VERTICAL,spacing=10)
@@ -61,15 +104,16 @@ class WorkspaceShell:
         self.save_reason.set_size_request(-1,30)
         reason_slot=Gtk.Box(height_request=30);reason_slot.append(self.save_reason);right.append(reason_slot)
         self.banner=Adw.Banner();right.append(self.banner)
-        self.stack=Gtk.Stack(vexpand=True,hexpand=True,hhomogeneous=True,vhomogeneous=True)
+        self.stack=Gtk.Stack(vexpand=True,hexpand=True,hhomogeneous=False,vhomogeneous=False)
         self.stack.set_transition_type(Gtk.StackTransitionType.NONE)
         self.columns=Gtk.Box(spacing=0,hexpand=True,vexpand=True)
-        self.columns.append(self.stack)
         self.preview_scroll=Gtk.ScrolledWindow(hscrollbar_policy=Gtk.PolicyType.AUTOMATIC,min_content_width=598,hexpand=False,vexpand=True)
         self.preview_host=Gtk.Box(orientation=Gtk.Orientation.VERTICAL,spacing=12,hexpand=True,valign=Gtk.Align.START)
         self.preview_host.add_css_class('ds-content');self.preview_scroll.set_child(self.preview_host)
         self.preview_scroll_host=ScrollCues(self.preview_scroll)
-        self.columns.append(self.preview_scroll_host);right.append(self.columns);ed.body=self.stack
+        self.preview_scroll_host.add_css_class('ds-deck-pane')
+        self.columns.append(self.preview_scroll_host);self.columns.append(self.stack)
+        right.append(self.columns);ed.body=self.stack
         # Existing page list + settings get their own persistent section.
         pagebox=page_scroll.get_child()
         if isinstance(pagebox,Gtk.Viewport):pagebox=pagebox.get_child()
@@ -102,17 +146,21 @@ class WorkspaceShell:
         appearance_group.add(self.theme_expander);settings.append(appearance_group)
         self.theme_controls=None
         theme_button.set_tooltip_text('Device colors, fonts and shared defaults. App colors follow GNOME.')
-        left.append(tools)
+        left.insert_child_after(tools, picker)
         self.editor_extras=(tools,ed.key_tools_row)
-        testrow=Gtk.Box(spacing=8);self.test_row=testrow;self.test=Gtk.Button(label='Test action',tooltip_text='Run the saved key action or dial press on the device. Save edits first.')
+        testrow=Gtk.Box(spacing=8);self.test_row=testrow;self.test=Gtk.Button(label=tr('Test Action'))
         self.test.connect('clicked',self.test_action);testrow.append(self.test)
-        self.test_note=Gtk.Label(label='Select to edit. Test action runs the saved control.',xalign=0,wrap=False,hexpand=True,ellipsize=Pango.EllipsizeMode.END,max_width_chars=20)
+        self.locate_button = Gtk.Button(label=tr('Locate on Deck'), tooltip_text=tr('Highlight the selected control in the Deck preview'))
+        self.locate_button.connect('clicked', self.locate_selected)
+        testrow.append(self.locate_button)
+        self.test_note=Gtk.Label(xalign=0,wrap=True,hexpand=True)
         self.test_note.add_css_class('dim-label');testrow.append(self.test_note)
         # ScrolledWindow has a tiny natural height; explicitly give the editor
         # the remaining page space instead of clipping it to one row.
         preview_scroll.set_vexpand(True)
         key_outer=Gtk.Box(orientation=Gtk.Orientation.VERTICAL,spacing=16);key_outer.add_css_class('ds-content');key_outer.add_css_class('section-keys')
         self.context_heading=Gtk.Label(label=tr('Keys & Dials'),xalign=0,ellipsize=Pango.EllipsizeMode.END);self.context_heading.add_css_class('title-1');key_outer.append(self.context_heading)
+        key_outer.append(testrow)
         # The assignment pane owns scrolling. A second outer scroller could
         # hide its bottom cue and controls on shorter displays.
         previous_viewport=preview_scroll.get_child()
@@ -122,28 +170,26 @@ class WorkspaceShell:
         property_content=Gtk.Box(orientation=Gtk.Orientation.VERTICAL,spacing=12,hexpand=True,valign=Gtk.Align.START)
         ed.property_column=Gtk.ScrolledWindow(hscrollbar_policy=Gtk.PolicyType.AUTOMATIC,vscrollbar_policy=Gtk.PolicyType.AUTOMATIC,min_content_width=0,propagate_natural_width=False,propagate_natural_height=False,hexpand=True,vexpand=True)
         ed.property_column.set_child(property_content)
-        testrow.set_halign(Gtk.Align.END)
         property_content.append(ed.properties)
         ed.property_scroll_host=ScrollCues(ed.property_column);ed.workspace.append(ed.property_scroll_host)
-        # Testing belongs beside the device, separate from assignment editing.
-        self.preview_host.append(testrow)
         self.stack.add_named(key_outer,'keys')
         ed.workspace.remove(ed.device_column)
         self.preview_host.append(ed.device_column)
         ed.device_column.set_size_request(-1,-1);ed.device_column.set_hexpand(True)
-        # Home presents existing service/settings controls beside the same device preview.
-        home=owner.home_content;box=home.get_child()
-        if isinstance(box,Gtk.Viewport):box=box.get_child()
-        children=[];child=box.get_first_child()
-        while child:children.append(child);child=child.get_next_sibling()
-        for child in children:box.remove(child)
-        title=Gtk.Label(label='Your workspace',xalign=0);title.add_css_class('title-1');box.append(title)
-        for child in children:box.append(child)
+        self.device_summaries = []
+        # Home presents existing service/settings controls below a compact summary.
+        home=owner.home_content
+        viewport=home.get_child()
+        box=viewport.get_child() if isinstance(viewport,Gtk.Viewport) else viewport
+        if isinstance(viewport,Gtk.Viewport):viewport.set_child(None)
+        home.set_child(None)
+        box.prepend(self.device_summary())
+        title=Gtk.Label(label=tr('Home'),xalign=0);title.add_css_class('title-1');box.prepend(title)
+        home.set_child(Adw.Clamp(maximum_size=740, child=box))
         home.add_css_class('section-home');self.stack.add_named(ScrollCues(home),'home')
         if hasattr(owner,'device_row'):owner.device_row.set_visible(False)
         if hasattr(owner,'editor_row'):owner.editor_row.set_visible(False)
-        plugin_page=self.plugins()
-        self.stack.add_named(ScrollCues(plugin_page) if isinstance(plugin_page,Gtk.ScrolledWindow) else plugin_page,'plugins')
+        self.stack.add_named(ScrollCues(self.plugins()),'plugins')
         self.stack.add_named(ScrollCues(self.about()),'about')
         outer.remove(ed.status)
         ed.status.connect('notify::label',lambda *_:(ed.status.set_visible(ed.status.get_text() not in ('No unsaved changes','Unsaved changes')),ed.status.set_tooltip_text(ed.status.get_text())))
@@ -154,10 +200,32 @@ class WorkspaceShell:
         if hasattr(owner,'install_device_picker'):owner.install_device_picker(self)
         self.navigate('home')
 
+    def device_summary(self):
+        group = Adw.PreferencesGroup()
+        row = Adw.ActionRow(title=tr('Deck controls'), subtitle=tr('Loading the current page…'))
+        button = Gtk.Button(label=tr('Edit controls'), valign=Gtk.Align.CENTER)
+        button.connect('clicked', lambda *_: self.navigate('keys'))
+        row.add_suffix(button)
+        group.add(row)
+        self.device_summaries.append(row)
+        return group
+
+    def open_monitor_picker(self, *_):
+        if self.ed.draft is None or self.ed.pending:
+            return
+        self.navigate('keys')
+        if self.ed.control_kind != 'key':
+            self.ed.select_key(self.ed.key)
+        self.ed.action_catalog.open_search('monitor')
+
     def arrange(self,compact):
         # Scale only on window-width changes, never on tab or control selection.
         self.compact=compact
         (self.ed.add_css_class if compact else self.ed.remove_css_class)('ds-compact')
+        self.sidebar.set_size_request(68 if compact else 176,-1)
+        self.brand.set_visible(not compact)
+        for caption,_ in self.nav_labels.values():
+            caption.set_visible(not compact)
         self.preview_scroll.set_min_content_width(420 if compact else 598)
         self.ed.grid.set_column_spacing(16 if compact or self.ed.device_model=='mk2' else 28)
         self.ed.grid.set_row_spacing(14 if compact else 18)
@@ -166,24 +234,41 @@ class WorkspaceShell:
             key.get_layout_manager().layout_changed()
 
     def colors(self):
-        colors=('#292d33','#2b302d','#322e2a','#293132','#2f2c33') if self.style.get_dark() else ('#f3f5f8','#f3f6f3','#f8f5f1','#f1f6f6','#f5f3f7')
         css=''' .decksmith-workspace .ds-main {background: @window_bg_color; color: @window_fg_color;}
         .decksmith-workspace .ds-sidebar {padding: 22px 12px; background: @sidebar_bg_color; border-right: 1px solid alpha(@window_fg_color,0.1);}
-        .decksmith-workspace .ds-nav {padding: 12px; min-height: 22px; border: none; box-shadow: none; font-weight: 500;}
-        .decksmith-workspace .ds-nav:checked {box-shadow: inset 3px 0 @accent_color; font-weight: bold;}
+        .decksmith-workspace .ds-nav {padding: 12px; min-height: 22px; border: none; box-shadow: none; font-weight: 500; background: transparent;}
+        .decksmith-workspace .ds-nav:hover {background: alpha(@window_fg_color,0.08);}
+        .decksmith-workspace .ds-nav:checked {background: alpha(@accent_color,0.14); box-shadow: inset 3px 0 @accent_color; font-weight: bold;}
         .decksmith-workspace .ds-nav:focus-visible {outline: 2px solid @accent_color; outline-offset: -4px;}
+        .decksmith-workspace .dial-display-option:checked {background: alpha(@accent_color,0.14); box-shadow: inset 0 0 0 2px @accent_color;}
+        .decksmith-workspace button.located-control {outline: 3px solid @accent_color; outline-offset: -4px;}
+        .decksmith-workspace .ds-deck-pane {background: alpha(@window_fg_color,0.035); border-right: 1px solid alpha(@window_fg_color,0.1);}
         .decksmith-workspace .ds-content {padding: 22px;}
         .decksmith-workspace.ds-compact .ds-content {padding: 10px;}
         .decksmith-workspace .ds-footer {font-size: 12px;}
         .decksmith-workspace .ds-scrollbar {min-width: 12px; padding: 0;}
         .decksmith-workspace .ds-scrollbar range, .decksmith-workspace .ds-scrollbar trough {min-width: 12px; padding: 0; margin: 0;}
-        .decksmith-workspace .ds-scrollbar slider {min-width: 8px; min-height: 32px; margin: 2px; background: alpha(@window_fg_color,0.48);}
-        .decksmith-workspace .ds-scrollbar slider:hover {background: @accent_color;}
+        .decksmith-workspace .ds-scrollbar slider {
+            min-width: 5px; min-height: 32px; margin: 0; padding: 0;
+            border: 3px solid transparent; border-radius: 999px; box-shadow: none;
+            background-color: alpha(@window_fg_color,0.48); background-clip: padding-box;
+        }
+        .decksmith-workspace .ds-scrollbar slider:hover,
+        .decksmith-workspace .ds-scrollbar slider:active {background-color: @accent_color;}
         '''
-        for (name,_,_),color in zip(SECTIONS,colors):css+=f'.decksmith-workspace .section-{name} {{background-color: {color};}} .decksmith-workspace button.ds-nav.section-{name} {{background: {color}; color: @window_fg_color;}}'
         self.css.load_from_data(css.encode())
 
     def plugins(self):
+        intro = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=16)
+        intro.append(self.device_summary())
+        monitors = Adw.PreferencesGroup(title=tr('Built-in monitors'))
+        row = Adw.ActionRow(title=tr('System readings'), subtitle=tr('CPU, memory, storage, network, GPU and GPU memory'))
+        row.set_subtitle_lines(0)
+        button = Gtk.Button(label=tr('Assign monitor…'), valign=Gtk.Align.CENTER)
+        button.connect('clicked', self.open_monitor_picker)
+        row.add_suffix(button)
+        monitors.add(row)
+        intro.append(monitors)
         import os
         connection = os.environ.get('DECKSMITH_PLUGIN_LAB_CONNECTION')
         if not connection:
@@ -194,15 +279,18 @@ class WorkspaceShell:
             if candidate is not None and (candidate.is_file() or managed.is_file()):connection=str(candidate)
         if connection:
             from plugin_lab_page import PluginLabPage
-            self.plugin_lab = PluginLabPage(connection)
+            self.plugin_lab = PluginLabPage(connection, overview=intro)
             self.owner.connect('shutdown', lambda *_: self.plugin_lab.close())
-            self.nav['plugins'].set_tooltip_text(tr('Experimental OpenHomeB controls and live status.'))
             return self.plugin_lab
-        page=Adw.StatusPage(
-            icon_name='application-x-addon-symbolic',
-            title=tr('Plugins are on the roadmap'),
-            description=tr('Extend Decksmith with additional actions and integrations. Plugin support is planned for a future release.'))
+        page = Gtk.ScrolledWindow(hscrollbar_policy=Gtk.PolicyType.NEVER)
         page.add_css_class('section-plugins')
+        box = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=18)
+        box.add_css_class('ds-content')
+        heading = Gtk.Label(label=tr('Plugins'), xalign=0)
+        heading.add_css_class('title-1')
+        box.append(heading)
+        box.append(intro)
+        page.set_child(Adw.Clamp(maximum_size=740, child=box))
         return page
 
     def about(self):
@@ -220,7 +308,13 @@ class WorkspaceShell:
         for title,detail in [('License','Apache-2.0'),('Appearance','Follows the current GNOME theme'),('Release',self.release_id())]:
             row=Adw.ActionRow(title=title,subtitle=detail);group.add(row)
         from panel import ROOT
-        for title,uri in [('User guide',(ROOT/'docs/USER_GUIDE.md').as_uri()),('Source code','https://github.com/infamous-pattern/decksmith'),('Buy me a coffee','https://buymeacoffee.com/infamouspattern')]:
+        links = (
+            (tr('What’s New in V2'), (ROOT / 'docs/whats-new-v2.md').as_uri()),
+            ('User guide', (ROOT / 'docs/USER_GUIDE.md').as_uri()),
+            ('Source code', 'https://github.com/infamous-pattern/decksmith'),
+            ('Buy me a coffee', 'https://buymeacoffee.com/infamouspattern'),
+        )
+        for title, uri in links:
             b=Gtk.LinkButton(uri=uri,label=title,halign=Gtk.Align.CENTER);box.append(b)
         copy=Gtk.Button(label=tr('Copy diagnostic information'),halign=Gtk.Align.CENTER)
         copy.connect('clicked',self.copy_diagnostics);box.append(copy)
@@ -230,12 +324,11 @@ class WorkspaceShell:
 
     def release_id(self):
         from panel import ROOT
-        import json
         try:return json.loads((ROOT/'release.json').read_text())['id']
         except (OSError,ValueError,KeyError):return 'Development checkout'
 
     def copy_diagnostics(self,*_):
-        import json,platform
+        import platform
         # Deliberately exclude layout contents, URLs, application identities and paths.
         status=self.status
         report={'release':self.release_id(),'system':platform.system(),
@@ -251,17 +344,239 @@ class WorkspaceShell:
         self.navigating=True
         self.section=name
         for widget in getattr(self,'editor_extras',()):widget.set_visible(name=='keys')
-        self.test_row.set_opacity(1 if name=='keys' else 0);self.test_row.set_sensitive(name=='keys')
+        self.preview_scroll_host.set_visible(name == 'keys')
         for key,b in self.nav.items():
             b.set_active(key==name)
             caption,label=self.nav_labels[key]
             caption.set_markup('<b>'+GLib.markup_escape_text(label)+'</b>' if key==name else GLib.markup_escape_text(label))
-        # One permanently visible preview; tab changes never reparent or resize it.
-        for section,_,_ in SECTIONS:self.preview_scroll.remove_css_class('section-'+section)
-        self.preview_scroll.add_css_class('section-'+name)
         self.stack.set_visible_child_name(name)
         self.navigating=False
         self.sync()
+
+    def search_vocab(self):
+        from editor import ACTIONS, ACTION_LABELS
+        names = {app.get_id(): app.get_display_name() for app in self.ed.apps}
+        labels = dict(zip(ACTIONS, ACTION_LABELS))
+        targets = {item['id']: item.get('name') or item['label'] for item in self.ed.audio_target.items}
+        return names, labels, targets
+
+    def can_open_tools(self):
+        return not self.ed.pending and self.ed.draft is not None and self.ed.get_visible_dialog() is None
+
+    def open_studio_tool(self, _button, action):
+        self.studio_menu.popdown()
+        if self.can_open_tools():
+            action(self)
+
+    def studio_profiles(self):
+        ed = self.ed
+        if hasattr(self.owner, 'control_search_sources'):
+            local, saved = self.owner.control_search_sources()
+            drafts = {identity: view.draft for identity, view in self.owner.shelf.views.items()}
+            drafts[self.owner.selected] = ed.draft
+            return [(device, layout, drafts[device['id']].dirty) for device, layout in local], saved
+        current = {'id': getattr(ed.call, 'id', ''), 'name': getattr(ed.call, 'name', 'Stream Deck +'),
+                   'model': ed.device_model}
+        return [(current, ed.draft.data, ed.draft.dirty)], []
+
+    def read_saved_profiles(self, devices):
+        snapshots, unavailable = [], 0
+        for device in devices:
+            identity = device['id']
+            try:
+                response = self.owner.transport('GetProfile', GLib.Variant('(s)', (identity,)))
+                profile = json.loads(response[0])
+                if profile['id'] != identity:
+                    raise ValueError('Wrong device reply')
+                snapshots.append((device, Draft(profile['layout']).data, False))
+            except (GLib.Error, OSError, ValueError, KeyError, IndexError, TypeError):
+                unavailable += 1
+        return snapshots, unavailable
+
+    def finish_profile_load(self, dialog, saved, done):
+        self.load_studio_data(dialog, lambda: self.read_saved_profiles(saved), done)
+
+    def load_studio_data(self, dialog, work, done):
+        if self.find_pool is None:
+            self.find_pool = ThreadPoolExecutor(max_workers=1)
+        future = self.find_pool.submit(work)
+
+        def ready(task):
+            if not self.ed.closed and not dialog.closed:
+                done(*task.result())
+            return False
+
+        future.add_done_callback(lambda task: GLib.idle_add(ready, task))
+        dialog.connect('closed', lambda *_: future.cancel())
+
+    def load_studio_profiles(self, dialog, done):
+        local, saved = self.studio_profiles()
+        if saved:
+            self.finish_profile_load(dialog, saved, lambda remote, missing: done(local + remote, missing))
+        else:
+            done(local, 0)
+
+    def read_live_profiles(self, devices):
+        try:
+            initial = json.loads(self.owner.transport('ListDevices')[0])
+            profiles, missing = self.read_saved_profiles(devices)
+            final = json.loads(self.owner.transport('ListDevices')[0])
+            if initial['runtime'] != final['runtime'] or initial['generation'] != final['generation']:
+                return [], True
+            sessions = {item['id']: item for item in final['sessions']}
+            return [(device, layout, sessions.get(device['id'], {}))
+                    for device, layout, _ in profiles], bool(missing)
+        except (GLib.Error, OSError, ValueError, KeyError):
+            return [], True
+
+    def open_all_decks(self, *_):
+        if not self.can_open_tools():
+            return
+        ed = self.ed
+        active = getattr(ed.call, 'id', '')
+        local, saved = self.studio_profiles()
+        dialog = DeckOverview(self, local, active, ed.page)
+        dialog.present(ed)
+        if saved:
+            loading = Gtk.Label(label=tr('Loading other Decks…'), xalign=0)
+            dialog.body.insert_child_after(loading, dialog.status)
+
+            def loaded(snapshots, unavailable):
+                for item in snapshots:
+                    dialog.add_card(*item)
+                dialog.sync_selection()
+                if unavailable:
+                    loading.set_label(tr('{count} Deck profile(s) unavailable.').format(count=unavailable))
+                else:
+                    dialog.body.remove(loading)
+
+            self.finish_profile_load(dialog, saved, loaded)
+
+    def open_overview_key(self, dialog, location, changes=None):
+        ed = self.ed
+        identity, page, index = location
+        expected = dialog.snapshots[identity][1]
+
+        def select():
+            if ed.draft.data != expected:
+                ed.status.set_text(tr('This Deck’s layout changed. Open All Decks again to refresh it.'))
+                return
+            ed.page = page
+            ed.key = index
+            ed.control_kind = 'key'
+            if changes:
+                stage_keys(ed.draft, page, changes)
+            ed.rebuild()
+            self.navigate('keys')
+            self.locate_selected()
+            if changes:
+                ed.status.set_text(tr('Copy staged. Use Save and Apply when ready.'))
+
+        def dispatch():
+            if ed.pending or ed.draft is None:
+                ed.status.set_text(tr('Studio is busy. Open All Decks again when it finishes.'))
+            elif identity == getattr(ed.call, 'id', ''):
+                select()
+            elif not self.owner.choose(identity, locate=select):
+                ed.status.set_text(tr('This Deck is unavailable. Open All Decks again to refresh profiles.'))
+            return False
+
+        dialog.connect('closed', lambda *_: GLib.idle_add(dispatch))
+        dialog.close()
+
+    def open_find(self, *_):
+        ed = self.ed
+        if not self.can_open_tools():
+            return
+        active = getattr(ed.call, 'id', '')
+        vocab = self.search_vocab()
+        local, saved = self.studio_profiles()
+        choices = [choice for device, layout, _ in local for choice in controls(device, layout, *vocab)]
+        dialog = FindControls(active, choices, lambda choice: self.open_found(choice, vocab))
+        dialog.loading = bool(saved)
+        dialog.filter()
+        dialog.present(ed)
+        dialog.search.grab_focus()
+        if saved:
+            def loaded(snapshots, unavailable):
+                dialog.choices.extend(choice for device, layout, _ in snapshots
+                                      for choice in controls(device, layout, *vocab))
+                dialog.unavailable = unavailable
+                dialog.loading = False
+                dialog.filter()
+
+            self.finish_profile_load(dialog, saved, loaded)
+
+    def open_found(self, choice, vocab):
+        ed = self.ed
+
+        def select():
+            device = {'id': getattr(ed.call, 'id', ''), 'name': choice.deck, 'model': ed.device_model}
+            if choice not in controls(device, ed.draft.data, *vocab):
+                ed.status.set_text(tr('This control changed. Search again to find its current assignment.'))
+                return
+            ed.page = choice.page
+            ed.control_kind = choice.kind
+            if choice.kind == 'dial':
+                ed.dial_index = choice.index
+            else:
+                ed.key = choice.index
+            ed.action_catalog.set_expanded(False)
+            ed.rebuild()
+            self.navigate('keys')
+            self.locate_selected()
+
+        if ed.pending or ed.draft is None:
+            ed.status.set_text(tr('Studio is busy. Search again when it finishes.'))
+        elif choice.device == getattr(ed.call, 'id', ''):
+            select()
+        elif not self.owner.choose(choice.device, locate=select):
+            ed.status.set_text(tr('This Deck is unavailable. Search again to refresh the profiles.'))
+
+    def control_context(self):
+        ed = self.ed
+        index = ed.dial_index if ed.control_kind == 'dial' else ed.key
+        return ed.call, ed.page, ed.control_kind, index
+
+    def locate_selected(self, *_):
+        ed = self.ed
+        if ed.draft is None or ed.pending or self.section != 'keys':
+            return
+        self.clear_locate()
+        self.locate_context = self.control_context()
+        _, _, kind, index = self.locate_context
+        self.located = (ed.touch_buttons[index], ed.dial_buttons[index]) if kind == 'dial' else (ed.keys[index],)
+        for widget in self.located:
+            widget.add_css_class('located-control')
+        GLib.idle_add(self.reveal_located, self.locate_context)
+        self.locate_timer = GLib.timeout_add_seconds(4, self.expire_locate)
+        label = tr('Dial {number}') if kind == 'dial' else tr('Key {number}')
+        ed.status.set_text(tr('Showing {control} in the Deck preview.').format(control=label.format(number=index + 1)))
+
+    def reveal_located(self, context):
+        if self.located and self.locate_context == context:
+            target = self.located[-1]
+            visible, bounds = target.compute_bounds(self.preview_host)
+            if visible:
+                top = bounds.get_y() - 6
+                bottom = bounds.get_y() + bounds.get_height() + 6
+                self.preview_scroll.get_vadjustment().clamp_page(top, bottom)
+            target.grab_focus()
+        return False
+
+    def expire_locate(self):
+        self.locate_timer = 0
+        self.clear_locate()
+        return False
+
+    def clear_locate(self):
+        if self.locate_timer:
+            GLib.source_remove(self.locate_timer)
+            self.locate_timer = 0
+        for widget in self.located:
+            widget.remove_css_class('located-control')
+        self.located = ()
+        self.locate_context = None
 
     def page_selected(self,picker,_):
         if self.changing_page or self.ed.draft is None:return
@@ -296,6 +611,7 @@ class WorkspaceShell:
     def sync(self):
         ed=self.ed
         if self.section!='keys':ed.key_tools_row.set_visible(False)
+        self.sync_layout_state()
         if ed.draft is None:self.test.set_sensitive(False);return
         if self.theme_controls is None:
             from theme_dialog import ThemeControls
@@ -310,7 +626,14 @@ class WorkspaceShell:
         model=self.page_picker.get_model()
         if [model.get_string(i) for i in range(model.get_n_items())]!=names:model.splice(0,model.get_n_items(),names)
         self.page_picker.set_selected(ed.page);self.changing_page=False
-        self.saved.set_text('Unsaved preview' if ed.draft.dirty else 'Saved')
+        active = self.status.get('active_page')
+        saved_pages = ed.draft.saved['pages']
+        detail = tr('Active page: {page}').format(page=saved_pages[active]['name']) if (
+            self.can_control() and self.status.get('layout') == ed.device_layout
+            and type(active) is int and 0 <= active < len(saved_pages)
+        ) else tr('Device preview and assignments')
+        for summary in self.device_summaries:
+            summary.set_subtitle(detail)
         if ed.control_kind=='dial':
             from dial_model import effective
             label=effective(ed.draft.data,ed.page)[ed.dial_index]['label'];control=f'Dial {ed.dial_index+1}'
@@ -319,11 +642,11 @@ class WorkspaceShell:
         caption=control if label==control else f'{control} · {label}'
         self.context_heading.set_text(f'{names[ed.page]} › {caption}')
         ed.form.set_title('Assignment')
-        blocked=not self.can_control() or ed.pending or ed.draft.dirty or not getattr(ed.call,'actions_available',True)
-        self.test.set_sensitive(not blocked)
-        self.test_note.set_text('Save edits to test.' if ed.draft.dirty else 'Testing unavailable while the device is locked, disconnected or starting.' if not self.can_control() else '')
-        if not getattr(ed.call,'actions_available',True):self.test_note.set_text('Test Action is unavailable in this experimental workspace. Saves apply only to the chosen device.' if getattr(ed.call,'connected_workspace',False) else 'Physical actions are not applied from this saved-profile workspace.' if getattr(ed.call,'workspace_only',False) else 'Live actions are unavailable in this virtual test. Page navigation and device settings are simulated.')
-        self.test.set_tooltip_text(self.test_note.get_text() or 'Run the selected saved key action or dial press.')
+        blocked = self.run_action_blocker()
+        self.test.set_sensitive(blocked is None)
+        hint = tr('Double-click to open this app.') if self.selected_app() else ''
+        self.test_note.set_text(blocked or hint)
+        self.test.set_tooltip_text(blocked or tr('Run the selected saved key action or dial press.'))
         reason=save_reason(ed.draft.dirty,getattr(ed,'layout_valid',False),ed.pending,
                            self.status,getattr(ed,'validation_error',None))
         enabled=reason is None
@@ -346,24 +669,98 @@ class WorkspaceShell:
                 for button in (ed.dial_buttons[i],ed.touch_buttons[i]):
                     button.update_property([Gtk.AccessibleProperty.LABEL],[f"Dial {i+1}: {label}"])
 
+    def sync_layout_state(self):
+        ed = self.ed
+        enabled = ed.draft is not None and not ed.pending
+        self.find_button.set_sensitive(enabled)
+        self.locate_button.set_sensitive(enabled)
+        self.all_decks_button.set_sensitive(enabled)
+        self.studio_menu.set_sensitive(enabled)
+        self.studio_buttons['Key history'].set_sensitive(enabled and ed.control_kind == 'key')
+        if self.located and (self.section != 'keys' or self.locate_context != self.control_context()):
+            self.clear_locate()
+        state = layout_state(ed.draft, ed.pending, self.status, ed.call, ed.device_layout)
+        self.saved.set_text(state)
+        self.saved.set_tooltip_text(state)
+
+    def selected_app(self):
+        ed = self.ed
+        if ed.control_kind != 'key' or ed.draft is None:
+            return False
+        key = ed.draft.saved['pages'][ed.page]['keys'][ed.key] if not ed.draft.dirty else None
+        return bool(key and not key.get('plugin') and key['action']['type'] == 'open_application'
+                    and key['action'].get('desktop_id'))
+
+    def run_action_blocker(self):
+        ed = self.ed
+        if ed.draft is None or ed.pending:
+            return tr('Wait for Studio to finish.')
+        if not getattr(ed.call, 'actions_available', True):
+            return tr('Live actions are unavailable in this workspace.')
+        if ed.draft.dirty or not getattr(ed, 'layout_valid', False):
+            return tr('Save edits to run an action.')
+        if (not self.can_control() or not self.status.get('running')
+                or not self.status.get('input_ready') or self.status.get('unavailable')):
+            return tr('Wait for the device to be connected, unlocked and ready.')
+        if self.status.get('layout') != ed.device_layout or self.status.get('active_page') != ed.page:
+            return tr('Open this page on the device to run the action.')
+        if ed.control_kind == 'key':
+            from system_monitors import is_monitor
+            key = ed.draft.saved['pages'][ed.page]['keys'][ed.key]
+            if is_monitor(key.get('plugin')):
+                return tr('Monitors show readings on the active device page.')
+            if key['action']['type'] == 'none' and not key.get('plugin'):
+                return tr('Assign an action to this key.')
+            if key['action']['type'] == 'push_to_talk':
+                return tr('Hold the physical key to test push to talk.')
+        return None
+
+    def run_saved_app(self, index):
+        if self.section != 'keys' or self.ed.key != index or not self.selected_app():
+            return False
+        return self.test_action(None)
+
     def test_action(self,_):
         ed=self.ed
-        if not self.can_control() or ed.pending or ed.draft is None or ed.draft.dirty:return
+        if self.run_action_blocker():
+            return False
         slot=ed.key if ed.control_kind=='key' else ed.dial_index+8
-        payload=__import__('json').dumps(ed.draft.data)
-        def done(_):ed.render();ed.status.set_text('Test action requested. Live control feedback reports the result.')
-        ed.request(lambda:ed.call('TestControl',GLib.Variant('(syy)',(payload,ed.page,slot))),done,
+        args = GLib.Variant('(syy)', (ed.draft.saved_document, ed.page, slot))
+        def done(_):ed.render();ed.status.set_text('Action requested. Live control feedback reports the result.')
+        ed.request(lambda:ed.call('TestControl',args),done,
                    'Could not test this control. Check the device, saved page and audio target; push to talk must be tested on the physical device.')
+        return True
 
     def announce_validation(self,message):
         if self.ed.get_mapped() and self.ed.is_active():
             self.save_reason.announce(message,Gtk.AccessibleAnnouncementPriority.MEDIUM)
 
     def cleanup(self):
+        self.clear_locate()
+        if self.find_pool is not None:
+            self.find_pool.shutdown(wait=False, cancel_futures=True)
         self.validation_speech.close()
         if hasattr(self, 'plugin_lab'):self.plugin_lab.close()
-        self.style.disconnect(self.style_handler)
         Gtk.StyleContext.remove_provider_for_display(Gdk.Display.get_default(),self.css)
+
+def layout_state(draft, pending, status, client, device_layout):
+    if draft is None:
+        return tr('Loading layout…')
+    if pending:
+        return tr('Working…')
+    if draft.dirty:
+        return tr('Draft changes')
+    token = getattr(client, 'token', None)
+    if (token and status.get('mode') == 'permanent-service'
+            and status.get('layout') == device_layout
+            and status.get('running') and status.get('input_ready') and status.get('display_ready')
+            and status.get('connected') and not status.get('unavailable')
+            and not status.get('auto_lock', {}).get('locked')
+            and all(status.get(field) is not None and status[field] == token.get(field)
+                    for field in ('runtime', 'connection', 'binding'))):
+        return tr('Applied to device')
+    return tr('Saved layout')
+
 
 def save_reason(dirty,valid,pending,status,error=None):
     """One consistent explanation for the button and the always-visible status line."""

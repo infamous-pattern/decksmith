@@ -23,6 +23,7 @@ mod device_render;
 mod dial_gauge;
 #[cfg(any(feature = "hardware", test))]
 mod display;
+mod display_actions;
 #[cfg(any(feature = "hardware", test))]
 mod execution_lab;
 mod feedback;
@@ -75,6 +76,7 @@ pub mod shared_worker;
 #[cfg(any(feature = "hardware", test))]
 mod sleep_lifecycle;
 mod system_actions;
+mod system_monitors;
 mod theme;
 #[cfg(any(feature = "hardware", test))]
 mod virtual_service;

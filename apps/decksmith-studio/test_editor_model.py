@@ -1,3 +1,4 @@
+import json
 import unittest
 from editor_model import Draft
 
@@ -5,6 +6,142 @@ class DraftTests(unittest.TestCase):
     def sample(self):
         return {'version': 1, 'audio_dial': True, 'pages': [{'name': 'HOME', 'background': [1,2,3],
             'keys': [{'label': 'HOME', 'action': {'type':'go_to_page','page':0}} for _ in range(8)]}]}
+    def test_test_action_uses_the_loaded_document_until_the_next_save(self):
+        layout = self.sample()
+        draft = Draft(layout)
+        self.assertTrue(draft.saved['pages'][0]['keys'][0]['follow_page_name'])
+        self.assertFalse(draft.dirty)
+        self.assertEqual(json.loads(draft.saved_document), layout)
+
+        draft.rename_page(0, 'WORK')
+        self.assertEqual(json.loads(draft.saved_document), layout)
+        draft.saved_now()
+        self.assertEqual(json.loads(draft.saved_document), draft.data)
+
+    def test_monitor_assignment_preserves_user_art_and_unavailable_source(self):
+        draft = Draft(self.sample())
+        key = draft.data['pages'][0]['keys'][0]
+        key.update(label='My network', artwork='makers_mark', label_position='bottom')
+        draft.assign_monitor(0, 0, 'network')
+        self.assertEqual((key['label'], key['artwork'], key['label_position']),
+                         ('My network', 'makers_mark', 'bottom'))
+        self.assertEqual(key['action'], {'type': 'none'})
+        self.assertNotIn('follow_page_name', key)
+        key['plugin']['settings']['source'] = '../lo'
+        with self.assertRaisesRegex(ValueError, 'Linux interface'):
+            draft.validate()
+        key['plugin']['settings']['source'] = 'zzmissing0'
+        draft.validate()
+        draft.assign_monitor(0, 0, 'network')
+        self.assertEqual(key['plugin']['settings']['source'], 'zzmissing0')
+        draft.checkpoint()
+        self.assertTrue(draft.travel())
+        self.assertEqual(draft.data['pages'][0]['keys'][0]['action']['type'], 'go_to_page')
+
+    def test_monitor_style_round_trips_and_does_not_replace_its_source(self):
+        import json
+        from system_monitors import monitor_display, set_display
+        draft = Draft(self.sample())
+        draft.assign_monitor(0, 0, 'storage')
+        binding = draft.data['pages'][0]['keys'][0]['plugin']
+        self.assertEqual(monitor_display(binding), 'number')
+        for style in ('line', 'histogram'):
+            set_display(binding, style)
+            draft.validate()
+            saved = Draft(json.loads(json.dumps(draft.data)))
+            self.assertEqual(saved.data['pages'][0]['keys'][0]['plugin']['settings'],
+                             {'source': '/', 'display': style})
+        set_display(binding, 'unrecognized')
+        with self.assertRaisesRegex(ValueError, 'monitor display'):
+            draft.validate()
+        set_display(binding, 'number')
+        self.assertEqual(binding['settings'], {'source': '/'})
+        draft.validate()
+
+    def test_monitor_color_and_bold_survive_a_metric_change(self):
+        from system_monitors import set_style_value, style_value
+        draft = Draft(self.sample())
+        draft.assign_monitor(0, 0, 'cpu')
+        key = draft.data['pages'][0]['keys'][0]
+        binding = key['plugin']
+        self.assertEqual(style_value(binding, 'color'), 'default')
+        self.assertFalse(style_value(binding, 'bold'))
+        set_style_value(binding, 'color', 'blue')
+        set_style_value(binding, 'bold', True)
+        draft.assign_monitor(0, 0, 'storage')
+        binding = key['plugin']
+        self.assertEqual(binding['settings'], {'source': '/', 'color': 'blue', 'bold': True})
+        Draft(draft.data).validate()
+        binding['settings']['bold'] = 'yes'
+        with self.assertRaisesRegex(ValueError, 'Bold reading'):
+            draft.validate()
+        set_style_value(binding, 'bold', False)
+        set_style_value(binding, 'color', 'default')
+        self.assertEqual(binding['settings'], {'source': '/'})
+        draft.validate()
+
+    def test_gpu_monitor_keeps_the_selected_pci_device_when_switching_metrics(self):
+        from unittest.mock import patch
+        draft = Draft(self.sample())
+        with patch('system_monitors.gpu_sources', return_value={'0000:01:00.0': 'Default GPU'}):
+            draft.assign_monitor(0, 0, 'gpu')
+            key = draft.data['pages'][0]['keys'][0]
+            key['plugin']['settings'].update(source='0000:47:00.0', display='histogram')
+            draft.assign_monitor(0, 0, 'vram')
+        self.assertEqual(key['plugin']['settings'],
+                         {'source': '0000:47:00.0', 'display': 'histogram'})
+        draft.validate()
+        key['plugin']['settings']['source'] = '../device'
+        with self.assertRaisesRegex(ValueError, 'Choose a GPU'):
+            draft.validate()
+
+    def test_gpu_picker_discovers_all_three_vendors_and_prefers_a_reader(self):
+        from pathlib import Path
+        from tempfile import TemporaryDirectory
+        from unittest.mock import patch
+        from system_monitors import gpu_install_hint, gpu_sources
+
+        with TemporaryDirectory() as directory:
+            root = Path(directory)
+            for address, vendor, device, driver, pci_class in (
+                ('0000:01:00.0', '8086', '56a6', 'i915', '0x030000'),
+                ('0000:02:00.0', '10de', '2704', 'nvidia', '0x030200'),
+                ('0000:03:00.0', '1002', '744c', 'amdgpu', '0x030000'),
+                ('0000:04:00.0', '10de', '0001', 'snd_hda_intel', '0x040300'),
+            ):
+                entry = root / address
+                entry.mkdir()
+                (entry / 'vendor').write_text('0x' + vendor)
+                (entry / 'device').write_text('0x' + device)
+                (entry / 'class').write_text(pci_class)
+                (entry / 'driver').symlink_to('/sys/bus/pci/drivers/' + driver)
+                if driver == 'amdgpu':
+                    (entry / 'gpu_busy_percent').write_text('0')
+            with patch('system_monitors.gpu_tool_available', return_value=False), patch(
+                'system_monitors.pci_gpu_names', return_value={('8086', '56a6'): 'Arc A310'},
+            ):
+                sources = gpu_sources('gpu', root)
+                self.assertEqual(list(sources), ['0000:03:00.0', '0000:01:00.0', '0000:02:00.0'])
+                self.assertIn('Intel Arc A310', sources['0000:01:00.0'])
+                self.assertIn('requires xpu-smi', sources['0000:01:00.0'])
+                self.assertIn('requires nvidia-smi', sources['0000:02:00.0'])
+                self.assertIn('reading unavailable', gpu_sources('vram', root)['0000:03:00.0'])
+                self.assertIn('xpu-smi 2.x', gpu_install_hint('0000:01:00.0', root))
+                self.assertIn('Intel Level Zero GPU runtime', gpu_install_hint('0000:01:00.0', root))
+                self.assertIn('nvidia-smi utility', gpu_install_hint('0000:02:00.0', root))
+                self.assertEqual(gpu_install_hint('0000:03:00.0', root), '')
+                self.assertEqual(gpu_install_hint('0000:ff:00.0', root), '')
+                nvidia_driver = root / '0000:02:00.0' / 'driver'
+                nvidia_driver.unlink()
+                nvidia_driver.symlink_to('/sys/bus/pci/drivers/nouveau')
+                self.assertIn('Install the NVIDIA driver', gpu_install_hint('0000:02:00.0', root))
+            with patch('system_monitors.gpu_tool_available', return_value=True):
+                self.assertEqual(gpu_install_hint('0000:01:00.0', root), '')
+                self.assertIn('Use the NVIDIA driver', gpu_install_hint('0000:02:00.0', root))
+                nvidia_driver.unlink()
+                nvidia_driver.symlink_to('/sys/bus/pci/drivers/nvidia')
+                self.assertEqual(gpu_install_hint('0000:02:00.0', root), '')
+
     def test_boolean_volume_and_dial_steps_are_not_numbers(self):
         draft=Draft(self.sample())
         draft.data['pages'][0]['keys'][0]['action']={'type':'volume_adjust','percent':True}

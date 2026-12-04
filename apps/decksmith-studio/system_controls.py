@@ -9,7 +9,7 @@ class Controls:
     def call(self,system,name,path,iface,method,args=None,timeout=1500):
         if system not in self.buses:self.buses[system]=Gio.bus_get_sync(Gio.BusType.SYSTEM if system else Gio.BusType.SESSION,None)
         bus=self.buses[system]
-        if method in ('Set','Lock','Suspend'):self.authorize()
+        if method in ('Set','Lock','Suspend','SetBacklight'):self.authorize()
         return bus.call_sync(name,path,iface,method,args,None,Gio.DBusCallFlags.NO_AUTO_START,timeout,None).unpack()
     def prop(self,system,name,path,iface,key):
         return self.call(system,name,path,'org.freedesktop.DBus.Properties','Get',GLib.Variant('(ss)',(iface,key)))[0]
@@ -24,6 +24,9 @@ class Controls:
         name='net.hadess.PowerProfiles';path='/net/hadess/PowerProfiles'
         return self.prop(True,name,path,name,'Profiles'),self.prop(True,name,path,name,'ActiveProfile')
     def state(self,command):
+        if command.startswith('display:'):
+            from display_controls import DisplayControls
+            return DisplayControls(self).status(command)
         if command not in COMMANDS:raise ValueError('Unsupported system action')
         if command=='dnd':
             if not self.call(False,'org.freedesktop.DBus','/org/freedesktop/DBus','org.freedesktop.DBus','NameHasOwner',GLib.Variant('(s)',('org.gnome.Shell',)))[0]:
@@ -101,10 +104,23 @@ def main():
         try:
             request=json.loads(line)
             if 'execute' in request:controls.execute(request['execute']);reply={'ok':True}
+            elif 'display' in request:
+                from display_controls import DisplayControls
+                DisplayControls(controls).execute(request['display']);reply={'ok':True}
             else:
                 result={}
-                for command in request.get('read',[]):
-                    try:result[command]=controls.state(command)
+                commands=request.get('read',[])
+                from display_controls import DisplayControls
+                display=DisplayControls(controls)
+                monitors={}
+                if any(command.startswith('display:brightness:') for command in commands):
+                    try:monitors=display.monitors()[1]
+                    except Exception:pass
+                for command in commands:
+                    try:
+                        if command.startswith('display:'):
+                            result[command]=display.status(command,monitors)
+                        else:result[command]=controls.state(command)
                     except Exception:result[command]=dict(available=False,active=False,text='Unavailable')
                 reply={'ok':True,'states':result}
         except Exception:reply={'ok':False,'error':'system_action_failed'}

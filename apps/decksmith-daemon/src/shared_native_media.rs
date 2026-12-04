@@ -250,6 +250,7 @@ pub struct NativeBackend {
     saved_audio: crate::shared_native_audio::Client,
     builtin: crate::shared_builtin::Client,
     blocked_builtin: bool,
+    blocked_display: bool,
     bus: Option<NativeBus>,
     daily: bool,
     preferred: Option<Session>,
@@ -264,6 +265,7 @@ impl NativeBackend {
             saved_audio: crate::shared_native_audio::Client::default(),
             builtin: crate::shared_builtin::Client::default(),
             blocked_builtin: false,
+            blocked_display: false,
             bus: Some(NativeBus::connect()?),
             daily: false,
             preferred: None,
@@ -280,6 +282,7 @@ impl NativeBackend {
             saved_audio: crate::shared_native_audio::Client::default(),
             builtin: crate::shared_builtin::Client::default(),
             blocked_builtin: false,
+            blocked_display: false,
             bus: None,
             daily: true,
             preferred: previous_selection(),
@@ -367,13 +370,21 @@ impl NativeBackend {
 impl Backend for NativeBackend {
     fn execute(&mut self, action: &Action, fence: &Fence) -> Result<()> {
         match action {
-            Action::OpenApplication { .. } | Action::OpenWebsite { .. } | Action::System { .. } => {
-                if self.blocked_builtin {
+            Action::OpenApplication { .. }
+            | Action::OpenWebsite { .. }
+            | Action::System { .. }
+            | Action::Display { .. } => {
+                let blocked = if matches!(action, Action::Display { .. }) {
+                    &mut self.blocked_display
+                } else {
+                    &mut self.blocked_builtin
+                };
+                if *blocked {
                     return Err("native_builtin_effect_blocked");
                 }
                 let result = self.builtin.execute(action, || fence.accepts());
                 if result == Err("native_builtin_effect_uncertain") {
-                    self.blocked_builtin = true;
+                    *blocked = true;
                     self.uncertain.store(true, Ordering::Release);
                 }
                 result

@@ -2,7 +2,7 @@ import tempfile,time,unittest,os
 from pathlib import Path
 from unittest.mock import AsyncMock,patch
 from connection_preferences import read,write
-from live_panel import LivePanel
+from test_companion_fixture import panel_fixture as LivePanel
 from accessory_catalog import Catalog
 
 class Removal(unittest.IsolatedAsyncioTestCase):

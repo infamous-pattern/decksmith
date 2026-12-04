@@ -174,6 +174,18 @@ class LivePanel:
             succeeded = await self.perform('reconnect')
             delay = 5 if succeeded else min(delay * 2, 60)
 
+    def catalog_snapshot(self, identity=None):
+        result = self.catalog.snapshot() if identity is None else self.catalog.snapshot(identity)
+        if self.connection_config.get('removed') or not self.enabled:
+            status = 'not_configured' if self.connection_config.get('removed') else 'disabled'
+            result.update(available=False, bridge_status=status, discovery_status=status)
+        else:
+            result['available'] = result['available'] and not self.catalog.auth_error
+            result.update(self.catalog.read_status(result['available']))
+        if not result['available']:
+            result.pop('saved_accessory', None)
+        return result
+
     def snapshot(self):
         self.setup.expire()
         fresh = bool(self.updated and time.monotonic() - self.updated < 6)
@@ -190,8 +202,10 @@ class LivePanel:
                 message = 'Connection interrupted. Controls paused until you reconnect.'
             else:
                 message = 'Plugin unavailable. Reconnect to resume controls.'
+        catalog = self.catalog_snapshot()
         return {'enabled':self.enabled,'server':self.connection_config['server'],'username':self.connection_config.get('username',''),'setup':self.setup.result,'has_saved_password':bool(self.connection_config.get('credential_profile')),'connection':self.connection_status(),
-                'device_count':len(self.catalog.items) if self.catalog.snapshot()['available'] and self.enabled else 0,
+                'device_count':len(catalog['items']) if catalog['available'] else 0,
+                'bridge_status':catalog['bridge_status'], 'discovery_status':catalog['discovery_status'],
                 'target': 'Main_LED’s', 'actual': self.actual, 'fresh': fresh,
                 'ready': ready, 'busy': self.busy, 'message': message,
                 'feedback_fresh': bool(ready),
@@ -389,13 +403,15 @@ async def main(connection_file=None, hardware=False, managed=False):
                 self.respond(403, '{}'); return
             if self.path.startswith('/?token=') and secrets.compare_digest(self.path, '/?token=' + token):
                 self.respond(200, (ROOT / 'live_panel.html').read_text().replace('__TOKEN__', token), 'text/html; charset=utf-8')
-            elif self.path == '/catalog':
+            elif self.path.partition('?')[0] == '/catalog':
                 if self.headers.get('X-Lab-Token') != token:
                     self.respond(403, '{}'); return
+                query = self.path.partition('?')[2]
+                match = re.fullmatch(r'accessory=([0-9a-f]{64})', query)
+                if query and match is None:
+                    self.respond(400, '{}'); return
                 async def catalog():
-                    result=panel.catalog.snapshot()
-                    result['available']=result['available'] and panel.enabled
-                    return result
+                    return panel.catalog_snapshot(match[1] if match else None)
                 self.respond(200, json.dumps(asyncio.run_coroutine_threadsafe(catalog(), loop).result(3)))
             elif self.path == '/state':
                 if self.headers.get('X-Lab-Token') != token:

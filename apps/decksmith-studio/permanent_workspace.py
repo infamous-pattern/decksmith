@@ -38,6 +38,7 @@ class PermanentWorkspace(ProfileLab):
         self.lock_row=self.integration_rows['Auto-Lock'];self.lock_row.connect('notify::active',self.lock_changed)
     def refresh(self,snapshot=None,status=None):
         super().refresh(snapshot,status)
+        self.editor.set_audio_status(self.editor.shell.status)
         self.show_integration(self.editor.shell.status)
     def show_integration(self,status):
         self.running=status.get('running',False);self.updating=True
@@ -50,7 +51,7 @@ class PermanentWorkspace(ProfileLab):
         if self.closed or not hasattr(self,'editor') or self.editor.pending or self.switching or self.refreshing:return True
         self.refreshing=True;identity=self.selected;client=self.clients[identity];token=dict(client.token or {})
         def task():
-            snapshot=json.loads(self.transport('ListDevices')[0]);status=json.loads(client('GetStatus')[0])
+            snapshot=client.devices();status=client.status(snapshot)
             changed=bool(token) and (snapshot.get('runtime')!=token.get('runtime') or status.get('connection')!=token.get('connection') or status.get('binding')!=token.get('binding'))
             profile=self.transport('GetProfile',GLib.Variant('(s)',(identity,))) if changed else None
             return snapshot,status,profile
@@ -58,7 +59,7 @@ class PermanentWorkspace(ProfileLab):
         def finish():
             self.refreshing=False
             if self.closed:return False
-            if identity!=self.selected or self.editor.pending or self.switching:return False
+            if identity!=self.selected or self.editor.pending or self.switching or client.token!=token:return False
             try:
                 snapshot,status,profile=future.result()
                 if getattr(self,'restart_runtime',None) and snapshot.get('runtime')!=self.restart_runtime:self.restart_runtime=None
@@ -77,7 +78,7 @@ class PermanentWorkspace(ProfileLab):
             except Exception:
                 # Keep all typed fields and drafts intact while the unit stops.
                 status={'running':False,'connected':False,'unavailable':False}
-                self.editor.shell.update_status(status);self.show_integration(status)
+                self.editor.shell.update_status(status);self.editor.set_audio_status(status);self.show_integration(status)
             return False
         future.add_done_callback(lambda *_:GLib.idle_add(finish));return True
     def service_action(self,action):

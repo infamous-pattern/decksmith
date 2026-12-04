@@ -24,6 +24,8 @@ def _legacy_shapes(layout):
             if dial is not None:
                 if not isinstance(dial,dict) or set(dial)-set(DIAL_STYLE)-{'rotation','step','press','audio_target','media_player','plugin_rotation','plugin_press'}:
                     raise ValueError('Dial settings cannot be represented in a legacy layout.')
+                if dial.get('rotation') not in ('none', 'volume', 'brightness'):
+                    raise ValueError('Dial settings cannot be represented in a legacy layout.')
                 actions.append(dial['press'])
     for action in actions:
         if not isinstance(action,dict) or not isinstance(action.get('type'),str) or action['type'] not in LEGACY_ACTION_FIELDS:raise ValueError('Action cannot be represented in a legacy layout.')

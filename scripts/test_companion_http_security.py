@@ -25,6 +25,10 @@ class Panel:
  async def start(self):pass
  async def close(self):pass
  def snapshot(self):return {'available':True,'test':True}
+ def catalog_snapshot(self, identity=None):
+  result={'available':True,'items':[],'complete':True}
+  if identity:result['saved_accessory']={'id':identity,'status':'missing'}
+  return result
  async def command(self,data):return {'ok':True}
  async def setup_command(self,data):return {'ok':True}
 live_panel.LivePanel=Panel
@@ -51,6 +55,12 @@ class CompanionHttp(unittest.TestCase):
      status,body,_=request(path);self.assertNotEqual(status,200);self.assertNotIn(token.encode(),body)
     headers={'X-Lab-Token':token}
     self.assertEqual(request('/state',headers)[0],200)
+    lookup='/catalog?accessory=' + 'a'*64
+    self.assertEqual(request(lookup)[0],403)
+    status, body, _=request(lookup,headers)
+    self.assertEqual(status,200)
+    self.assertEqual(json.loads(body)['saved_accessory'], {'id':'a'*64,'status':'missing'})
+    self.assertEqual(request('/catalog?accessory=invalid',headers)[0],400)
     status,body,policy=request('/?token='+token)
     self.assertEqual(status,200);self.assertIn(token.encode(),body);self.assertEqual(policy,'no-referrer')
     self.assertEqual(request('/command',method='POST')[0],403)

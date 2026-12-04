@@ -9,6 +9,12 @@ from gi.repository import Adw, Gtk, GLib, Gdk, Gio, Pango, Gsk, Graphene
 from audio_target_picker import AudioTargetPicker
 from media_picker import MediaPicker
 from editor_model import Draft, KeyClipboard
+from live_audio import selected_audio
+from system_monitors import (
+    COLORS as MONITOR_COLORS, DISPLAYS as MONITOR_DISPLAYS, DISPLAY_DESCRIPTIONS,
+    GPU_FILES, LABELS as MONITOR_LABELS, SOURCES as MONITOR_SOURCES, gpu_install_hint, gpu_sources,
+    is_monitor, monitor_display, monitor_kind, set_style_value, style_value, valid_pci_address,
+)
 from action_labels import default_label, uses_default
 from media_artwork import LABELS as MEDIA_LABELS, populate as populate_media
 from applications import installed, icon_png, website_png
@@ -20,8 +26,8 @@ LABEL_COLORS = {'default':'#f0e6d7','white':'#ffffff','black':'#000000','red':'#
 
 KEY_BACKGROUNDS=['default','transparent']+[name for name in LABEL_COLORS if name!='default']
 
-ACTIONS = ['system','none', 'go_to_page', 'volume_down', 'volume_up', 'mute_toggle', 'volume_adjust', 'next_page', 'previous_page', 'open_application', 'open_website', 'media_play_pause', 'media_previous', 'media_next', 'audio_adjust', 'audio_mute', 'audio_select', 'push_to_talk']
-ACTION_LABELS = ['System control','No action', 'Go to page', 'Volume down', 'Volume up', 'Mute output', 'Adjust volume', 'Next page', 'Previous page', 'Open application', 'Open website', 'Media · Play / Pause', 'Media · Previous track', 'Media · Next track', 'Audio · Adjust volume', 'Audio · Toggle mute', 'Audio · Select device', 'Microphone · Push to talk']
+ACTIONS = ['system','none', 'go_to_page', 'volume_down', 'volume_up', 'mute_toggle', 'volume_adjust', 'next_page', 'previous_page', 'open_application', 'open_website', 'media_play_pause', 'media_previous', 'media_next', 'audio_adjust', 'audio_mute', 'audio_select', 'push_to_talk', 'display']
+ACTION_LABELS = ['System control','No action', 'Go to page', 'Volume down', 'Volume up', 'Mute output', 'Adjust volume', 'Next page', 'Previous page', 'Open application', 'Open website', 'Media · Play / Pause', 'Media · Previous track', 'Media · Next track', 'Audio · Adjust volume', 'Audio · Toggle mute', 'Audio · Select device', 'Microphone · Push to talk', 'Display control']
 
 class KeyPreviewLayout(Gtk.LayoutManager):
     """Fixed key cells; GTK's default button layout otherwise follows its child."""
@@ -60,6 +66,9 @@ class Editor(Adw.ApplicationWindow):
         self.owner, self.call = owner, call
         self.device_model=getattr(call,"device_model","plus");self.key_count=15 if self.device_model=="mk2" else 8;self.key_pixels=72 if self.device_model=="mk2" else 120
         self.draft = None
+        self.display_capabilities = None
+        self.display_probe = None
+        self.display_timer = 0
         self.key_clipboard = KeyClipboard()
         self.page = self.key = 0
         self.control_kind="key"
@@ -188,6 +197,10 @@ class Editor(Adw.ApplicationWindow):
             button.add_css_class('deck-key')
             button.add_css_class(f'key-slot-{index}')
             button.connect('clicked', lambda _button, key=index: self.activate_key(key))
+            if self.integrated:
+                click = Gtk.GestureClick(button=1, propagation_phase=Gtk.PropagationPhase.CAPTURE)
+                click.connect('released', self.preview_key_released, index)
+                button.add_controller(click)
             source = Gtk.DragSource(actions=Gdk.DragAction.MOVE)
             source.set_propagation_phase(Gtk.PropagationPhase.CAPTURE)
             source.connect('prepare', self.prepare_key_drag, index)
@@ -256,6 +269,9 @@ class Editor(Adw.ApplicationWindow):
         page_group.add(self.page_default)
         sidebar.append(page_group)
         self.form = Adw.PreferencesGroup(title='Key 1')
+        self.audio_status = {}
+        self.live_audio_row = Adw.ActionRow(title='Live audio', visible=False)
+        self.form.add(self.live_audio_row)
         self.form.set_size_request(320,-1)
         self.form.set_hexpand(True)
         self.properties=Gtk.Stack()
@@ -279,7 +295,7 @@ class Editor(Adw.ApplicationWindow):
         self.label_color=Adw.ComboRow(title='Text color',model=Gtk.StringList.new([name.title() for name in LABEL_COLORS]))
         self.label_color.connect('notify::selected',self.form_changed);self.appearance.add_row(self.label_color)
         self.label_background=Adw.SwitchRow(title='Transparent label background')
-        self.label_background.connect('notify::active',self.form_changed);self.form.add(self.label_background)
+        self.label_background.connect('notify::active',self.form_changed);self.appearance.add_row(self.label_background)
         self.label_background.set_tooltip_text('Transparent shows the artwork behind the label.')
         self.field_errors={}
         self.add_field_error('label')
@@ -303,16 +319,64 @@ class Editor(Adw.ApplicationWindow):
         self.action = Adw.ComboRow(title='Action', model=Gtk.StringList.new(ACTION_LABELS))
         self.action.connect('notify::selected', self.form_changed)
         from action_catalog import ActionCatalog
+        from display_controls import KEY_CHOICES
+        from display_picker import DisplayPicker
         def category(kind):
             if kind in ('go_to_page','next_page','previous_page'):return 'Navigation'
             if kind=='system':return 'System'
             if kind.startswith('media_'):return 'Media'
             if kind.startswith('open_'):return 'Applications'
             return 'General' if kind=='none' else 'Audio'
-        self.action_catalog=ActionCatalog([(category(kind),label,lambda i=i:self.choose_builtin_action(i))
-                                          for i,(kind,label) in enumerate(zip(ACTIONS,ACTION_LABELS))]+
-                                         [('Plugins','Homebridge · experimental',self.choose_homebridge)])
+        aliases = {'open_application': 'launch program', 'push_to_talk': 'microphone mic ptt',
+                   'audio_mute': 'mute mic microphone speaker', 'media_play_pause': 'play pause playback'}
+        monitor_aliases = {'cpu': 'processor', 'memory': 'ram', 'storage': 'disk filesystem',
+                           'network': 'interface throughput', 'gpu': 'graphics utilization',
+                           'vram': 'vram graphics memory'}
+        display_aliases = {'brightness_preset': 'preset', 'warmth': 'warmth temperature warmer cooler', 'zoom': 'magnifier',
+                           'zoom_toggle': 'magnifier accessibility'}
+        self.action_catalog=ActionCatalog([(category(kind),label,aliases.get(kind, ''),lambda i=i:self.choose_builtin_action(i))
+                                          for i,(kind,label) in enumerate(zip(ACTIONS,ACTION_LABELS)) if kind != 'display']+
+                                         [('Display controls', label, 'screen GNOME ' + display_aliases.get(control, ''),
+                                           lambda control=control, amount=amount: self.choose_display(control, amount))
+                                          for label, control, amount in KEY_CHOICES]+
+                                         [('System monitors', f'Monitor · {label}', monitor_aliases[kind], lambda kind=kind: self.choose_monitor(kind))
+                                          for kind, label in MONITOR_LABELS.items()]+
+                                         [('Plugins','Homebridge · experimental','accessories smart home',self.choose_homebridge)])
         self.form.add(self.action_catalog)
+        self.action_catalog.connect('notify::expanded', self.refresh_display_controls)
+        self.display_monitor = DisplayPicker(self.change_display_monitor)
+        self.form.add(self.display_monitor)
+        self.display_note = Adw.ActionRow(visible=False)
+        self.form.add(self.display_note)
+        self.display_preset = Adw.SpinRow(title='Brightness level (%)', visible=False,
+            adjustment=Gtk.Adjustment(value=30, lower=1, upper=100, step_increment=1))
+        self.display_preset.connect('notify::value', self.change_display_preset)
+        self.form.add(self.display_preset)
+        self.monitor_source = Adw.EntryRow(title='Monitor source')
+        self.monitor_source.connect('changed', self.monitor_source_changed)
+        self.monitor_source.set_visible(False)
+        self.form.add(self.monitor_source)
+        self.monitor_gpu = Adw.ComboRow(title='GPU')
+        self.monitor_gpu.set_subtitle_lines(0)
+        self.monitor_gpu.connect('notify::selected', self.monitor_gpu_changed)
+        self.monitor_gpu.set_visible(False)
+        self.form.add(self.monitor_gpu)
+        self.gpu_source_ids = ()
+        self.monitor_display = Adw.ComboRow(
+            title='Display', model=Gtk.StringList.new(list(MONITOR_DISPLAYS.values())),
+        )
+        self.monitor_color = Adw.ComboRow(
+            title='Monitor color', model=Gtk.StringList.new(list(MONITOR_COLORS.values())),
+        )
+        self.monitor_bold = Adw.SwitchRow(title='Bold reading')
+        for row, signal, field, choices in (
+            (self.monitor_display, 'notify::selected', 'display', MONITOR_DISPLAYS),
+            (self.monitor_color, 'notify::selected', 'color', MONITOR_COLORS),
+            (self.monitor_bold, 'notify::active', 'bold', None),
+        ):
+            row.connect(signal, self.monitor_style_changed, field, tuple(choices) if choices else None)
+            row.set_visible(False)
+            self.form.add(row)
         from pathlib import Path
         import os
         runtime=os.environ.get('XDG_RUNTIME_DIR')
@@ -320,7 +384,7 @@ class Editor(Adw.ApplicationWindow):
             (runtime and (Path(runtime)/'decksmith-plugin-lab.json').is_file()) or
             (Path(os.environ.get('XDG_CONFIG_HOME',str(Path.home()/'.config')))/'systemd/user/decksmith-openhomeb.service').is_file())
         from homebridge_picker import HomebridgePicker
-        self.homebridge=HomebridgePicker(self.assign_homebridge)
+        self.homebridge=HomebridgePicker(self.assign_homebridge,rebind=self.rebind_homebridge)
         self.form.add(self.homebridge);self.homebridge.set_visible(False)
         self.plugin_remove=Gtk.Button(label='Remove plugin assignment',halign=Gtk.Align.START)
         self.plugin_remove.connect('clicked',self.remove_plugin_assignment);self.form.add(self.plugin_remove)
@@ -393,6 +457,8 @@ class Editor(Adw.ApplicationWindow):
         if self.closed:return
         self.closed=True
         self.key_preview.stop();self.touch_preview.stop()
+        if self.display_timer:
+            GLib.source_remove(self.display_timer)
         self.pool.shutdown(wait=False,cancel_futures=True)
         self.icon_pool.shutdown(wait=False,cancel_futures=True)
         for provider in (self.css,self.caption_css,self.device_css):
@@ -413,6 +479,9 @@ class Editor(Adw.ApplicationWindow):
     def request(self, task, done, error_message=None):
         if self.closed:return
         self.pending = True
+        if hasattr(self, 'shell'):
+            self.shell.sync_layout_state()
+        self.set_audio_status({})
         self.undo_button.set_sensitive(False)
         self.redo_button.set_sensitive(False)
         self.body.set_sensitive(False)
@@ -438,6 +507,8 @@ class Editor(Adw.ApplicationWindow):
                 describe=getattr(self.owner,'request_error_message',None)
                 detail=describe(error) if describe else None
                 self.status.set_text(detail or error_message or "Request failed; changes may have been saved. Your draft is retained. Check the connection before retrying.")
+            if hasattr(self, 'shell') and not self.closed:
+                self.shell.sync_layout_state()
             return False
         future.add_done_callback(lambda _future: GLib.idle_add(finish))
 
@@ -460,14 +531,16 @@ class Editor(Adw.ApplicationWindow):
         self.key_preview.configure(count,pixels)
         if hasattr(self,'shell'):self.shell.arrange(getattr(self.shell,'compact',False))
 
-    def loaded(self, data):
+    def loaded(self, data, *, populate_media_icons=True):
         layout, status = data
         self.configure_device_model(layout)
         self.draft = Draft(layout)
-        for page in self.draft.data['pages']:
-            for key in page['keys']:
-                if key['action']['type'] in MEDIA_LABELS and not key.get('icon_png'):
-                    populate_media(key,LABEL_COLORS.get(key.get('background_color'),'#%02x%02x%02x'%tuple(page['background'])),preserve_label=True)
+        if populate_media_icons:
+            for page in self.draft.data['pages']:
+                for key in page['keys']:
+                    if key['action']['type'] in MEDIA_LABELS and not key.get('icon_png'):
+                        populate_media(key,LABEL_COLORS.get(key.get('background_color'),'#%02x%02x%02x'%tuple(page['background'])),preserve_label=True)
+        self.audio_status = status
         self.device_layout = status.get('layout')
         page = status.get('active_page')
         if isinstance(page, int) and 0 <= page < len(layout['pages']):
@@ -622,11 +695,138 @@ class Editor(Adw.ApplicationWindow):
         if self.integrated:self.shell.navigate('keys')
         self.select_key(index)
 
+    def preview_key_released(self, gesture, count, x, y, index):
+        if count != 2:
+            return
+        button = gesture.get_widget()
+        if 0 <= x < button.get_width() and 0 <= y < button.get_height() and self.shell.run_saved_app(index):
+            gesture.set_state(Gtk.EventSequenceState.CLAIMED)
+
     def choose_builtin_action(self, index):
         # Selecting the existing built-in action must also replace a plugin.
         if self.action.get_selected()==index:self.form_changed(self.action)
         else:self.action.set_selected(index)
         self.homebridge.set_visible(False)
+
+    def refresh_display_controls(self, *_):
+        if self.closed or self.display_probe is not None:
+            return
+        if not self.display_timer:
+            self.display_timer = GLib.timeout_add_seconds(4, self.poll_display_controls)
+        from display_controls import discover
+        self.display_probe = self.icon_pool.submit(discover)
+        self.display_probe.add_done_callback(
+            lambda future: GLib.idle_add(self.display_discovered, future))
+
+    def poll_display_controls(self):
+        controls = self.dial_controls
+        if (self.display_monitor.get_mapped() or self.display_note.get_mapped()
+                or self.action_catalog.get_expanded()
+                or (controls and (controls.display_monitor.get_mapped() or controls.display_note.get_mapped()))):
+            self.refresh_display_controls()
+        return GLib.SOURCE_CONTINUE
+
+    def display_discovered(self, future):
+        self.display_probe = None
+        if self.closed:
+            return GLib.SOURCE_REMOVE
+        try:
+            result = future.result()
+        except Exception:
+            result = {'monitors': {}, 'warmth': False, 'zoom': False}
+        if result != self.display_capabilities:
+            self.display_capabilities = result
+            self.sync_display_rows()
+            if self.dial_controls:
+                self.dial_controls.sync_display_rows()
+        return GLib.SOURCE_REMOVE
+
+    def sync_display_rows(self):
+        from display_picker import sync_rows
+        key = self.draft.data['pages'][self.page]['keys'][self.key] if self.draft else {}
+        action = key.get('action', {})
+        control = action.get('control')
+        sync_rows(self.display_monitor, self.display_note, self.display_capabilities,
+                  control, action.get('target'))
+        self.display_preset.set_visible(control == 'brightness_preset')
+
+    def choose_display(self, control, amount):
+        if self.draft is None or self.pending:
+            return
+        key = self.draft.data['pages'][self.page]['keys'][self.key]
+        original = key['action']
+        action = {'type': 'display', 'control': control, 'amount': amount}
+        if control in ('brightness', 'brightness_preset'):
+            monitors = (self.display_capabilities or {}).get('monitors', {})
+            target = original.get('target') if original['type'] == 'display' else None
+            if target is not None or len(monitors) == 1:
+                action['target'] = target or next(iter(monitors))
+        if uses_default(key['label'], original, self.draft.data['pages']):
+            key['label'] = default_label(action, self.draft.data['pages'])
+            if key.get('label_position') == 'hidden':
+                key['label_position'] = 'middle'
+        for name in ('plugin', 'media_player', 'follow_page_name'):
+            key.pop(name, None)
+        key['action'] = action
+        self.select_key(self.key)
+        self.refresh_display_controls()
+
+    def change_display_monitor(self, target):
+        if self.syncing or self.draft is None or self.pending:
+            return
+        action = self.draft.data['pages'][self.page]['keys'][self.key]['action']
+        if action.get('control') in ('brightness', 'brightness_preset'):
+            action['target'] = target
+            self.render()
+
+    def change_display_preset(self, row, _property):
+        if self.syncing or self.draft is None or self.pending:
+            return
+        action = self.draft.data['pages'][self.page]['keys'][self.key]['action']
+        if action.get('control') == 'brightness_preset':
+            action['amount'] = round(row.get_value())
+            self.history_group = (self.page, self.key, id(row))
+            self.render()
+
+    def choose_monitor(self, kind):
+        if self.draft is None or self.pending:
+            return
+        self.draft.assign_monitor(self.page, self.key, kind)
+        self.select_key(self.key)
+
+    def monitor_source_changed(self, row):
+        if self.syncing or self.draft is None or self.pending:
+            return
+        binding = self.draft.data['pages'][self.page]['keys'][self.key].get('plugin')
+        if monitor_kind(binding) in MONITOR_SOURCES:
+            binding['settings']['source'] = row.get_text()
+            self.history_group = (self.page, self.key, id(row))
+            self.render()
+
+    def monitor_gpu_changed(self, row, _property):
+        if self.syncing or self.draft is None or self.pending:
+            return
+        binding = self.draft.data['pages'][self.page]['keys'][self.key].get('plugin')
+        selected = row.get_selected()
+        if monitor_kind(binding) in GPU_FILES and selected < len(self.gpu_source_ids):
+            binding['settings']['source'] = self.gpu_source_ids[selected]
+            self.render()
+
+    def monitor_style_changed(self, row, _property, field, choices):
+        if self.syncing or self.draft is None or self.pending:
+            return
+        binding = self.draft.data['pages'][self.page]['keys'][self.key].get('plugin')
+        if not monitor_kind(binding):
+            return
+        if choices is None:
+            value = row.get_active()
+        else:
+            selected = row.get_selected()
+            if selected >= len(choices):
+                return
+            value = choices[selected]
+        set_style_value(binding, field, value)
+        self.render()
 
     def choose_homebridge(self):
         self.homebridge.set_visible(True)
@@ -634,6 +834,8 @@ class Editor(Adw.ApplicationWindow):
 
     def select_key(self, index):
         if self.draft is None or not 0<=index<self.key_count:return
+        if self.control_kind != 'key' or index != self.key:
+            self.action_catalog.set_expanded(False)
         self.control_kind='key'
         self.properties.set_visible_child_name('key')
         self.key = index
@@ -641,12 +843,37 @@ class Editor(Adw.ApplicationWindow):
         self.key_style_rows.sync()
         self.syncing = True
         if key['action']['type']=='system':self.system_picker.set_selected(self.system_commands.index(key['action']['command']))
-        self.form.set_title(f'Key {index+1} · '+key['label'])
-        self.plugin_remove.set_visible(bool(key.get('plugin')))
-        self.homebridge.sync(key.get('plugin'));self.homebridge.set_visible(bool(key.get('plugin')))
-        if key.get('plugin'):
-            self.form.set_title(f'Key {index+1} · '+key['label']+' · Plugin assignment')
-        self.action.set_title('Built-in action (replaces plugin)' if key.get('plugin') else 'Action')
+        self.form.set_title(GLib.markup_escape_text(f'Key {index+1} · {key["label"]}'))
+        binding = key.get('plugin')
+        kind = monitor_kind(binding)
+        for row, field, choices in (
+            (self.monitor_display, 'display', list(MONITOR_DISPLAYS)),
+            (self.monitor_color, 'color', list(MONITOR_COLORS)),
+        ):
+            value = style_value(binding, field)
+            row.set_selected(choices.index(value) if value in choices else Gtk.INVALID_LIST_POSITION)
+        self.monitor_bold.set_active(style_value(binding, 'bold') is True)
+        homebridge = binding if binding and binding.get('provider') == 'com.infamous-pattern.openhomeb' else None
+        self.homebridge.sync(homebridge,(self.draft,self.page,index))
+        self.homebridge.set_visible(homebridge is not None)
+        if kind in MONITOR_SOURCES:
+            self.monitor_source.set_title(MONITOR_SOURCES[kind])
+            source = binding['settings'].get('source')
+            self.monitor_source.set_text(source if isinstance(source, str) else '')
+        if kind in GPU_FILES:
+            sources = gpu_sources(kind)
+            available = bool(sources)
+            source = binding['settings'].get('source')
+            if valid_pci_address(source) and source not in sources:
+                sources[source] = f'{source} · unavailable'
+            self.gpu_source_ids = tuple(sources)
+            self.monitor_gpu.set_model(Gtk.StringList.new(list(sources.values()) or ['No AMD, NVIDIA or Intel GPU found']))
+            self.monitor_gpu.set_selected(
+                self.gpu_source_ids.index(source) if source in self.gpu_source_ids
+                else Gtk.INVALID_LIST_POSITION if sources else 0,
+            )
+            self.monitor_gpu.set_sensitive(available)
+        self.action.set_title('Built-in action (replaces assignment)' if binding else 'Action')
         self.label.set_text(key['label'])
         from themes import effective
         style=effective(self.draft.data,key,self.draft.data['pages'][self.page]['background'])
@@ -657,16 +884,21 @@ class Editor(Adw.ApplicationWindow):
         self.key_background.set_selected(KEY_BACKGROUNDS.index(style['background_color']))
         self.art.set_selected({'makers_mark':1,'application_icon':2}.get(key.get('artwork'),0))
         self.action.set_selected(ACTIONS.index(key['action']['type']))
+        self.display_preset.set_value(key['action'].get('amount', 30) if key['action'].get('control') == 'brightness_preset' else 30)
         self.destination.set_selected(key['action'].get('page',0))
         self.step.set_value(key['action'].get('percent',5))
         self.media_player.select(key.get('media_player',''))
-        self.audio_target.select(key['action'].get('target','system'),key['action']['type']=='audio_select',key['action']['type']=='push_to_talk')
+        audio_target = key['action'].get('target', 'system') if key['action']['type'] != 'display' else 'system'
+        self.audio_target.select(audio_target,key['action']['type']=='audio_select',key['action']['type']=='push_to_talk')
         self.url.set_text(key['action'].get('url',''))
         self.app_picker.set_selected(next((i+1 for i,app in enumerate(self.apps) if app.get_id()==key['action'].get('desktop_id')),0))
         self.syncing = False
         self.render()
 
     def history_shortcut(self,_controller,keyval,_keycode,state):
+        if self.integrated and state & Gdk.ModifierType.CONTROL_MASK and keyval in (Gdk.KEY_k,Gdk.KEY_K):
+            self.shell.open_find()
+            return True
         if self.integrated and state & Gdk.ModifierType.ALT_MASK and Gdk.KEY_1<=keyval<=Gdk.KEY_5:
             section=list(self.shell.nav)[keyval-Gdk.KEY_1]
             self.shell.navigate(section);self.shell.nav[section].grab_focus()
@@ -686,7 +918,29 @@ class Editor(Adw.ApplicationWindow):
             self.page=min(self.page,len(self.draft.data['pages'])-1)
             self.rebuild()
 
+    def set_audio_status(self, status):
+        self.audio_status = status
+        self.render_live_audio()
+
+    def render_live_audio(self):
+        value = None
+        if not self.pending and self.draft is not None:
+            index = self.dial_index if self.control_kind == 'dial' else self.key
+            value = selected_audio(
+                self.audio_status, getattr(self.call, 'token', None),
+                getattr(self.call, 'id', None), self.draft.origins[self.page],
+                self.control_kind, index, self.draft.dirty,
+            )
+        dial = self.dial_controls
+        self.live_audio_row.set_visible(self.control_kind == 'key' and value is not None)
+        if dial is not None:
+            dial.live_audio_row.set_visible(self.control_kind == 'dial' and value is not None)
+        if value is not None:
+            row = dial.live_audio_row if self.control_kind == 'dial' and dial else self.live_audio_row
+            row.set_subtitle(value)
+
     def render(self):
+        self.render_live_audio()
         self.refresh_page_list()
         self.draft.checkpoint(self.history_group)
         self.history_group=None
@@ -758,8 +1012,34 @@ class Editor(Adw.ApplicationWindow):
         style_key=self.draft.data['pages'][self.page]['keys'][self.key]
         custom=bool(style_key.get('appearance')) or any(k in style_key for k in ('label_position','label_color','background_color','label_background'))
         self.appearance.set_subtitle('Custom style · Reset to theme to inherit' if custom else 'Using shared theme defaults')
-        self.action_catalog.set_available("Homebridge · experimental",self.has_homebridge or bool(style_key.get("plugin")))
-        self.action_catalog.set_label("Homebridge · experimental" if style_key.get("plugin") else ACTION_LABELS[self.action.get_selected()])
+        binding = style_key.get('plugin')
+        kind = monitor_kind(binding)
+        homebridge = bool(binding and binding.get('provider') == 'com.infamous-pattern.openhomeb')
+        self.action_catalog.set_available("Homebridge · experimental", self.has_homebridge or homebridge)
+        self.monitor_source.set_visible(kind in MONITOR_SOURCES)
+        self.monitor_gpu.set_visible(kind in GPU_FILES)
+        self.monitor_gpu.set_subtitle(
+            gpu_install_hint(binding['settings'].get('source')) if kind in GPU_FILES else '',
+        )
+        for row in (self.monitor_display, self.monitor_color, self.monitor_bold):
+            row.set_visible(kind is not None)
+        display = monitor_display(binding)
+        self.monitor_display.set_subtitle(DISPLAY_DESCRIPTIONS.get(display, '') if isinstance(display, str) else '')
+        self.plugin_remove.set_label('Remove monitor' if is_monitor(binding) else 'Remove plugin assignment')
+        self.plugin_remove.set_visible(bool(binding))
+        if kind:
+            action_caption = f'Monitor · {MONITOR_LABELS[kind]}'
+        elif is_monitor(binding):
+            action_caption = 'Unsupported monitor'
+        elif binding:
+            action_caption = 'Homebridge · experimental' if homebridge else 'Plugin assignment'
+        else:
+            action_caption = 'Choose an action or monitor' if style_key['action']['type'] == 'none' else ACTION_LABELS[self.action.get_selected()]
+        if style_key['action']['type'] == 'display':
+            from display_controls import key_label
+            action_caption = key_label(style_key['action'])
+        self.action_catalog.set_label(action_caption)
+        self.sync_display_rows()
         action = ACTIONS[self.action.get_selected()]
         self.system_picker.set_visible(action=='system');self.system_note.set_visible(action=='system')
         self.destination.set_visible(action=='go_to_page')
@@ -823,6 +1103,13 @@ class Editor(Adw.ApplicationWindow):
         self.draft.checkpoint();self.select_key(self.key)
         self.status.set_text('Homebridge assignment staged. Save and Apply updates this Deck.')
 
+    def rebind_homebridge(self, binding):
+        key = self.draft.data['pages'][self.page]['keys'][self.key]
+        key['plugin'] = binding
+        self.draft.checkpoint()
+        self.select_key(self.key)
+        self.status.set_text('Homebridge replacement staged. Save and Apply updates this Deck.')
+
     def remove_plugin_assignment(self, *_):
         self.draft.data['pages'][self.page]['keys'][self.key].pop('plugin',None)
         self.draft.checkpoint();self.select_key(self.key)
@@ -848,7 +1135,7 @@ class Editor(Adw.ApplicationWindow):
         if sender is self.action:
             key.pop('plugin',None)
         automatic_label=uses_default(key['label'],previous_action,self.draft.data['pages'])
-        key['action'] = {'type':kind}
+        key['action'] = previous_action if kind == 'display' else {'type':kind}
         if kind=='system':key['action']['command']=self.system_commands[self.system_picker.get_selected()]
         if kind in MEDIA_LABELS and self.media_player.value():key['media_player']=self.media_player.value()
         else:key.pop('media_player',None)
@@ -900,6 +1187,7 @@ class Editor(Adw.ApplicationWindow):
 
     def select_dial(self,index):
         if self.device_model!="plus" or self.draft is None or self.pending:return
+        self.action_catalog.set_expanded(False)
         from dials import DialControls,effective
         self.control_kind='dial';self.dial_index=index
         if self.dial_controls is None:
@@ -911,6 +1199,7 @@ class Editor(Adw.ApplicationWindow):
         controls.picker.set_selected(index)
         controls.syncing=False
         controls.select()
+        self.refresh_display_controls()
         self.properties.set_visible_child_name('dial')
         self.render()
 
@@ -952,9 +1241,10 @@ class Editor(Adw.ApplicationWindow):
         confirm.set_default_response('cancel');confirm.set_close_response('cancel')
         def response(_dialog,choice):
             if choice!='load':return
-            previous=self.draft.saved
+            previous=self.draft
             self.draft=Draft(normalized)
-            self.draft.saved=previous
+            self.draft.saved=previous.saved
+            self.draft.saved_document=previous.saved_document
             self.draft.origins=[None]*len(normalized['pages'])
             self.draft.clear_history()
             self.page=self.key=0
@@ -1127,6 +1417,7 @@ class Editor(Adw.ApplicationWindow):
         selected = row.get_index()
         if selected == self.page or not 0 <= selected < len(self.draft.data['pages']):
             return
+        self.action_catalog.set_expanded(False)
         self.page = selected
         self.rebuild()
         self.show_device_page()
@@ -1190,7 +1481,8 @@ class Editor(Adw.ApplicationWindow):
         self.status.set_text('Saving profile…' if getattr(self.call,'workspace_only',False) else 'Saving and applying…')
         def done(_result):
             self.draft.saved_now()
-            self.device_layout = "custom"
+            if not getattr(self.call, 'device_scoped', False):
+                self.device_layout = "custom"
             self.render()
             self.status.set_text('Device profile saved and applied.' if getattr(self.call,'connected_workspace',False) else 'Device profile saved. Physical controls remain with your current service.' if getattr(self.call,'workspace_only',False) else 'Saved as My layout and applied to Decksmith.')
             self.owner.refresh()

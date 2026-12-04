@@ -243,4 +243,16 @@ class CosmicVerifiedInstallTests(DebianVerifiedInstallTests):
             self.assertNotEqual(cosmic[2][0], other[2][0])
 
 
+class PortableVerifiedInstallTests(DebianVerifiedInstallTests):
+    target = 'portablelinux'
+
+    def test_portable_pins_its_own_workflow_and_archive(self):
+        distribution, workflow, downloads, _, _ = VERIFIER.target_config(self.target)
+        self.assertEqual(distribution, 'Debian 12')
+        self.assertTrue(workflow.endswith('/portable-candidate.yml'))
+        self.assertEqual(downloads[0], 'decksmith-portable-linux-x86_64.tar.gz')
+        with patch.object(VERIFIER.subprocess, 'run', side_effect=self.accepted):
+            self.assertEqual(self.verify()['target'], self.target)
+
+
 if __name__ == '__main__':unittest.main()

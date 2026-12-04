@@ -34,6 +34,12 @@ def execute(action, source, output, *, launcher=None, controls=None, grant=None)
         controls.authorize=grant
         controls.guarded=True
         controls.execute(action['command'])
+    elif kind=='display':
+        from display_controls import DisplayControls
+        from system_controls import Controls
+        if controls is None:controls=Controls()
+        controls.authorize=grant
+        DisplayControls(controls).execute(action)
     else:raise ValueError('Unsupported built-in')
 
 
@@ -63,7 +69,7 @@ def serve(source, output):
         except Exception as error:
             # Ordinary adapter exceptions may follow an issued effect. Only a
             # known authorization abort is definitely stale; never replay others.
-            code='stale' if not grants and str(error)=='Stale action scope' else 'unsupported' if str(error)=='Unsupported built-in' else 'unavailable' if str(error)=='Application unavailable' else 'uncertain'
+            code='stale' if not grants and str(error)=='Stale action scope' else 'unsupported' if str(error)=='Unsupported built-in' else 'unavailable' if str(error) in ('Application unavailable','Display control unavailable') else 'uncertain'
             reply={'status':'error','code':code}
         send(output,reply)
         if reply['status']=='error':return

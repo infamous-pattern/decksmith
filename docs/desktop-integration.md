@@ -1,9 +1,13 @@
 # Desktop integration
 
-Enable **Start Decksmith at login** in the main panel to run background device
+Open **Home** and enable **Start Decksmith at login** to run background device
 controls at sign-in. No editor window opens. This changes future login behavior;
 it does not start, stop, or restart the current service. Existing installations
 retain their preference, and the installer never silently enables startup.
+
+Closing Studio leaves background controls running. **Stop** under Home's
+**Background controls** and **Quit Decksmith** stop the shared background
+service and blank the connected Decks. [See Workspace navigation.](USER_GUIDE.md#workspace-navigation)
 
 The optional GNOME menu shows service/device status, opens Decksmith, and starts
 or stops background controls. It does not need the editor to stay open. Startup

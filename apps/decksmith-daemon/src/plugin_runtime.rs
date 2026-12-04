@@ -597,6 +597,10 @@ fn snapshot() -> Option<std::sync::Arc<Snapshot>> {
         .join("decksmith-plugin-state.json");
     snapshot_at(&path)
 }
+
+pub(crate) fn preview_revision() -> Option<u64> {
+    snapshot().map(|snapshot| snapshot.revision)
+}
 /// Background private-state observer; the input coordinator polls only memory.
 #[cfg(any(feature = "hardware", test))]
 type ObservationShared = Arc<(Mutex<(bool, Option<u64>)>, std::sync::Condvar)>;

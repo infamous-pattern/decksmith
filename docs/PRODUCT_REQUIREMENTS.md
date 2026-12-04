@@ -203,7 +203,7 @@ delivery now targets **V2** by user decision on October 15, superseding the
 September 17 V1.5 plan. The focused V1.5 delivery prioritizes tested simultaneous
 Plus/MK.2 control and accepted interface work; unfinished extras and broader OS
 support retain their separate qualification tracks. See the current
-[release scope decision](ROADMAP.md#current-work--friday-october-16). The V2
+[release scope decision](ROADMAP.md#published-v15-checkpoint--friday-october-16). The V2
 plugin requirements are:
 
 - plugin architecture

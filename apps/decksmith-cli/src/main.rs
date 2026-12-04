@@ -94,11 +94,9 @@ fn run() -> Result<(), CliError> {
         },
         #[cfg(feature = "hardware")]
         ["hardware", "logo-preview", "--exclusive"] => {
-            // Render the approved full-color app-icon region without modifying the source.
-            let sheet = image::load_from_memory(include_bytes!("../../../brand/decksmith-makers-mark-brand-sheet.png"))
+            let logo = image::load_from_memory(include_bytes!("../../../brand/decksmith-mark.png"))
                 .map_err(|_| CliError::Hardware(decksmith_device::DeviceError::ImageEncoding))?;
-            let key = sheet.crop_imm(840, 48, 212, 212)
-                .resize_exact(120, 120, image::imageops::FilterType::Lanczos3).to_rgb8();
+            let key = logo.resize_exact(120, 120, image::imageops::FilterType::Lanczos3).to_rgb8();
             let mut deck = decksmith_device::hardware::PhysicalDeck::open_only_plus().map_err(CliError::Hardware)?;
             deck.set_key_image(0, key.as_raw()).map_err(CliError::Hardware)?;
             output(&serde_json::json!({"logo_preview":"written","key":0}))?;
