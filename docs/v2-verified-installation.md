@@ -1,5 +1,9 @@
 # Install Decksmith V2
 
+On Fedora Workstation 44 or 45, the [one-command installer](install-decksmith.md)
+downloads and verifies the same signed V2 archive. Use the steps below if you
+prefer to verify the files manually or are trying an experimental V2 preview.
+
 Choose your [download for Linux x86_64](../README.md#downloads-and-compatibility).
 In an empty download directory, save the archive, `decksmith-install.py`, `package_io.py`, `INSTALL.md`,
 `candidate.json`, and `SHA256SUMS`, along with their six `.asc` signatures and
@@ -43,6 +47,10 @@ done
 sha256sum -c SHA256SUMS
 ```
 
+The Fedora `v2.0.0` download is `decksmith-linux-x86_64.tar.gz` from build
+source `1912496fa360033067610bca6e92e230142f5b1a`. Its expected SHA-256 is
+`f264e6c9498973ef410ea45780e0144023ddcce0432fc9c55d3f6b3802a63b97`.
+
 ## Install or upgrade
 
 Save any edits you want to keep. Release held push-to-talk controls, stop
@@ -61,6 +69,3 @@ controls and try a familiar control on each Deck. To restore the previous
 build, stop background controls, close Studio, and run
 `decksmith-manage rollback`. See [backup and recovery](installation.md#backup-and-recovery)
 for saved-layout compatibility and recovery details.
-
-The [simplified installer](install-decksmith.md) currently serves V1.5.2 and the
-earlier previews.

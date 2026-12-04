@@ -122,17 +122,17 @@ print('PASS terminal input',flush=True)
             with self.assertRaises(ValueError):
                 BOOT.select_release(release, experimental=True)
 
-    def test_fedora45_uses_verified_fedora44_bundle_only_with_opt_in(self):
+    def test_fedora45_uses_same_verified_v2_archive_without_opt_in(self):
         release = {'ID': 'fedora', 'VERSION_ID': '45'}
-        with self.assertRaisesRegex(ValueError, 'experimental'):
-            BOOT.select_release(release)
-        selected = BOOT.select_release(release, experimental=True)
+        selected = BOOT.select_release(release)
         self.assertEqual(selected['target'], 'fedora44')
         self.assertEqual(selected['source'], BOOT.RELEASES['fedora', '44']['source'])
-        self.assertEqual(selected['version'], BOOT.RELEASES['fedora', '44']['version'])
+        self.assertEqual(selected['version'], 'v2.0.0')
+        self.assertEqual(selected['openpgp_archive_sha256'],
+                         BOOT.RELEASES['fedora', '44']['openpgp_archive_sha256'])
 
     def test_approved_release_archive_workflow_and_source_pins_match_guides(self):
-        guides = {'fedora44': 'v1.5-verified-installation.md', 'debian13': 'debian-preview-installation.md',
+        guides = {'fedora44': 'v2-verified-installation.md', 'debian13': 'debian-preview-installation.md',
                   'ubuntu2604': 'ubuntu-preview-installation.md', 'popos2404': 'popos-preview-installation.md'}
         verifier = BOOT.verifier_module()
         for selected in BOOT.RELEASES.values():
@@ -195,12 +195,13 @@ print('PASS terminal input',flush=True)
             with patch.object(BOOT.subprocess, 'run', return_value=subprocess.CompletedProcess([], 0, text)):
                 self.assertFalse(BOOT.supports_attestation('gh'))
 
-    def environment(self):
+    def environment(self, distribution='fedora', version='44'):
         stack = __import__('contextlib').ExitStack()
         stack.enter_context(patch.object(BOOT.os, 'geteuid', return_value=1000))
         stack.enter_context(patch.object(BOOT.platform, 'system', return_value='Linux'))
         stack.enter_context(patch.object(BOOT.platform, 'machine', return_value='x86_64'))
-        stack.enter_context(patch.object(BOOT.platform, 'freedesktop_os_release', return_value={'ID': 'fedora', 'VERSION_ID': '44'}))
+        stack.enter_context(patch.object(BOOT.platform, 'freedesktop_os_release',
+                                        return_value={'ID': distribution, 'VERSION_ID': version}))
         return stack
 
     def test_check_mode_does_not_download_install_or_mutate(self):
@@ -208,33 +209,39 @@ print('PASS terminal input',flush=True)
              patch.object(BOOT, 'download') as download, patch.object(BOOT, 'install_dependencies') as install, \
              patch.object(BOOT.subprocess, 'run') as run, patch('sys.stdout', new_callable=io.StringIO):
             report = BOOT.main(['--check'])
-            self.assertEqual(report['release'], 'v1.5.2')
+            self.assertEqual(report['release'], 'v2.0.0')
             self.assertEqual(BOOT.RELEASES['fedora', '44']['source'],
-                             '831411fabcb0308169a827c3eefc5e6827a9020c')
-            self.assertIn('2.102.0', report['verification_requirement'])
+                             '1912496fa360033067610bca6e92e230142f5b1a')
+            self.assertIn('GnuPG', report['verification_requirement'])
+            self.assertIn('gnupg2-verify', report['dependencies'])
             download.assert_not_called(); install.assert_not_called(); run.assert_not_called()
 
     def test_old_gh_stops_before_download(self):
-        with self.environment(), patch.object(BOOT, 'missing_packages', return_value=[]), \
+        with self.environment('debian', '13'), patch.object(BOOT, 'missing_packages', return_value=[]), \
              patch.object(BOOT, 'download') as download, \
              patch.object(BOOT.subprocess, 'run', return_value=subprocess.CompletedProcess([], 1)), \
              patch('builtins.open', side_effect=OSError('no tty')), \
              patch('sys.stdout', new_callable=io.StringIO):
             with self.assertRaisesRegex(ValueError, 'attestation verification'):
-                BOOT.main([])
+                BOOT.main(['--experimental'])
             download.assert_not_called()
 
-    def test_orchestrator_passes_exact_pin_target_and_never_activates(self):
+    def test_fedora_orchestrator_passes_exact_openpgp_pin_without_github_cli(self):
         verifier = BOOT.verifier_module()
         with self.environment(), patch.object(BOOT, 'missing_packages', return_value=[]), \
              patch.object(BOOT, 'download') as download, patch.object(BOOT, 'verifier_module', return_value=verifier), \
              patch.object(verifier, 'verify_install', return_value={'installed': True}) as verify, \
-             patch.object(BOOT.subprocess, 'run', return_value=subprocess.CompletedProcess([], 0, 'gh version 2.102.0')), \
+             patch.object(BOOT, 'verification_cli') as cli, \
              patch('sys.stdout', new_callable=io.StringIO):
             BOOT.main(['--stage-root', '/tmp/test-stage'])
-            self.assertEqual(download.call_count, 7)
+            cli.assert_not_called()
+            self.assertEqual(download.call_count, 13)
+            subjects = verifier.target_config('fedora44')[3]
+            self.assertEqual({call.args[0].rsplit('/', 1)[-1] for call in download.call_args_list},
+                             {*subjects, verifier.OPENPGP_KEY, *(name + '.asc' for name in subjects)})
             args, kwargs = verify.call_args
             self.assertEqual(args[1], BOOT.RELEASES['fedora', '44']['source'])
+            self.assertEqual(kwargs['openpgp_archive_sha256'], BOOT.FEDORA_V2['openpgp_archive_sha256'])
             self.assertEqual(kwargs['target'], 'fedora44')
             self.assertTrue(kwargs['install'])
             self.assertNotIn('activate', kwargs)

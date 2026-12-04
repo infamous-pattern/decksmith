@@ -59,9 +59,10 @@ keep working when you close Studio. Core controls work without a cloud account.
 
 ## Install
 
-Choose a V2 download below and follow the [signed manual installation guide](docs/v2-verified-installation.md).
-Run the installer as your regular desktop user. A prebuilt bundle does not require Rust.
-The [one-command installer](docs/install-decksmith.md) remains available for V1.5.2 and the earlier previews.
+On Fedora 44 or 45, use the [one-command installer](docs/install-decksmith.md)
+to verify and install V2. For the experimental V2 downloads, follow the
+[signed manual installation guide](docs/v2-verified-installation.md). Run the
+installer as your regular desktop user. A prebuilt bundle does not require Rust.
 
 Open **Decksmith** from your app menu, close any other Stream Deck controller,
 and choose **Start** under **Background controls**. Use **Start Decksmith at

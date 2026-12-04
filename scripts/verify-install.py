@@ -21,6 +21,10 @@ SUBJECTS = DOWNLOADS + ('SHA256SUMS', 'candidate.json')
 LIMITS = {name: 1024 * 1024 for name in SUBJECTS}
 LIMITS.update({'decksmith-linux-x86_64.tar.gz': 512 * 1024 * 1024,
                'SHA256SUMS': 4096, 'candidate.json': 16384})
+OPENPGP_KEY = 'decksmith-release-public-key.asc'
+OPENPGP_KEY_SHA256 = 'df54d02b06eb658c9e9ddb1f290f22b8730617c10ae67dde400d5d3f93b7f9a5'
+OPENPGP_FINGERPRINT = 'EFDFA90BCAB59387F41D5E48F15E8B7FC25E4A3F'
+OPENPGP_FILE_LIMIT = 64 * 1024
 
 TARGETS = {
     'fedora44': ('Fedora 44', DOWNLOADS[0], WORKFLOW),
@@ -115,30 +119,63 @@ def verified_metadata(directory, source, target='fedora44'):
             'manifest_files': len(manifest['files'])}
 
 
-def verify_install(directory, source, *, bundle=None, install=False, stage_root=None, target='fedora44', gh_command='gh'):
+def verify_openpgp(directory, snapshot, subjects):
+    key = snapshot / OPENPGP_KEY
+    snapshot_file(directory / OPENPGP_KEY, key, OPENPGP_FILE_LIMIT)
+    if hashlib.sha256(key.read_bytes()).hexdigest() != OPENPGP_KEY_SHA256:
+        raise ValueError('OpenPGP release key does not match the reviewed pin')
+
+    trust = snapshot / 'openpgp'
+    trust.mkdir(mode=0o700)
+    keyring = trust / 'release.gpg'
+    subprocess.run(['gpg', '--no-options', '--homedir', str(trust), '--batch',
+                    '--dearmor', '--output', str(keyring), str(key)], check=True, timeout=15)
+    for name in subjects:
+        signature = name + '.asc'
+        snapshot_file(directory / signature, snapshot / signature, OPENPGP_FILE_LIMIT)
+        result = subprocess.run(['gpgv', '--homedir', str(trust), '--keyring', str(keyring),
+                                 '--status-fd', '1', str(snapshot / signature), str(snapshot / name)],
+                                capture_output=True, text=True, timeout=30)
+        signers = re.findall(r'^\[GNUPG:\] VALIDSIG ([0-9A-F]+) ', result.stdout, re.MULTILINE)
+        if result.returncode or signers != [OPENPGP_FINGERPRINT]:
+            raise ValueError('OpenPGP signature verification failed: ' + name)
+
+
+def verify_install(directory, source, *, bundle=None, install=False, stage_root=None,
+                   target='fedora44', gh_command='gh', openpgp_archive_sha256=None):
     _, workflow, downloads, subjects, limits = target_config(target)
     if not re.fullmatch(r'[0-9a-f]{40}', source):
-        raise ValueError('Supply the full accepted public source commit, not a branch/tag')
+        raise ValueError('Supply the full expected build source commit, not a branch/tag')
+    if openpgp_archive_sha256 is not None and (bundle is not None or not re.fullmatch(
+            r'[0-9a-f]{64}', openpgp_archive_sha256)):
+        raise ValueError('OpenPGP verification requires an archive pin and no attestation bundle')
     if stage_root is not None and not install:
         raise ValueError('--stage-root requires --install')
     if install and stage_root is None and os.geteuid() == 0:
         raise ValueError('Install as your regular desktop user, not root')
     with tempfile.TemporaryDirectory(prefix='decksmith-verified-') as temporary:
+        directory = Path(directory)
         snapshot = Path(temporary)
         for name in subjects:
-            snapshot_file(Path(directory) / name, snapshot / name, limits[name])
-        signing_bundle = None
-        if bundle is not None:
-            signing_bundle = snapshot / 'attestation.json'
-            snapshot_file(Path(bundle), signing_bundle, 8 * 1024 * 1024)
-        for name in subjects:
-            command = [gh_command, 'attestation', 'verify', str(snapshot / name),
-                       '--repo', REPOSITORY, '--signer-workflow', workflow,
-                       '--source-ref', 'refs/heads/main', '--source-digest', source,
-                       '--deny-self-hosted-runners']
-            if signing_bundle is not None:
-                command += ['--bundle', str(signing_bundle)]
-            subprocess.run(command, check=True, timeout=90)
+            snapshot_file(directory / name, snapshot / name, limits[name])
+        if openpgp_archive_sha256 is not None:
+            with (snapshot / downloads[0]).open('rb') as stream:
+                if hashlib.file_digest(stream, 'sha256').hexdigest() != openpgp_archive_sha256:
+                    raise ValueError('OpenPGP archive does not match the reviewed release pin')
+            verify_openpgp(directory, snapshot, subjects)
+        else:
+            signing_bundle = None
+            if bundle is not None:
+                signing_bundle = snapshot / 'attestation.json'
+                snapshot_file(Path(bundle), signing_bundle, 8 * 1024 * 1024)
+            for name in subjects:
+                command = [gh_command, 'attestation', 'verify', str(snapshot / name),
+                           '--repo', REPOSITORY, '--signer-workflow', workflow,
+                           '--source-ref', 'refs/heads/main', '--source-digest', source,
+                           '--deny-self-hosted-runners']
+                if signing_bundle is not None:
+                    command += ['--bundle', str(signing_bundle)]
+                subprocess.run(command, check=True, timeout=90)
         result = verified_metadata(snapshot, source, target)
         result['installed'] = False
         if install:

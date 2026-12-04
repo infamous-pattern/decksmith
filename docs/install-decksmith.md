@@ -1,14 +1,14 @@
 # Simplified Installer
 
-For Decksmith V2, use the [signed manual downloads](v2-verified-installation.md).
-This shortcut installs V1.5.2 or the earlier experimental previews.
+This shortcut installs Decksmith V2 on Fedora Workstation 44 and 45. The
+[signed V2 manual downloads](v2-verified-installation.md) include the other
+experimental platforms.
 
 The simplified helper selects an **existing signed release**, installs missing
 runtime dependencies through the OS package manager, verifies the downloads and
 installs Decksmith for your desktop user. It does not rebuild the app or introduce
-new release binaries. For the capabilities in the signed public download, see
-the [V1.5 release notes](v1.5-release-notes.md). The [Studio tour](interface-tour.md)
-also shows features from the development build.
+new release binaries. See the [V2 release notes](https://github.com/infamous-pattern/decksmith/releases/tag/v2.0.0)
+and [Studio tour](interface-tour.md).
 
 ## Source checkout — optional
 
@@ -18,14 +18,12 @@ If you already have a reviewed source checkout, run the same helper directly:
 sh scripts/install.sh
 ```
 
-On Fedora 45, Debian 13, Ubuntu 26.04 or Pop!_OS 24.04, read the corresponding
+On Debian 13, Ubuntu 26.04 or Pop!_OS 24.04, read the corresponding
 [preview limits](../README.md#downloads-and-compatibility) and add `--experimental`.
 
-Fedora 44 selects `v1.5.2`. On Fedora 45, `--experimental` selects the same signed
-Fedora 44 bundle. The maintainer confirmed operation and daily stability of this
-exact build on Fedora 45. Login startup verification on Fedora 45 is still pending.
-Debian, Ubuntu and COSMIC select their own published previews. The installer
-requires a matching entry for the distribution version and architecture.
+Fedora 44 and 45 select the same signed `v2.0.0` Fedora bundle.
+Debian, Ubuntu and COSMIC select their earlier published previews. Use the
+[manual downloads](v2-verified-installation.md) for those platforms’ V2 previews.
 
 ## Downloadable shortcut
 
@@ -40,17 +38,14 @@ curl --fail --location --proto '=https' --proto-redir '=https' \
 After reviewing the downloaded script, run `sh decksmith-install.sh`. On an
 experimental platform, run `sh decksmith-install.sh --experimental` instead.
 Do not run the script with sudo. Initial trust comes from the reviewed project
-source obtained over GitHub HTTPS and the trusted OS GitHub CLI package. This
+source obtained over GitHub HTTPS and the trusted OS verification tools. This
 bootstrap does not authenticate itself; release files receive separate provenance
 verification. Advanced users can pin the helper URL to a reviewed public commit
 instead of the changing `main` branch.
 
 ## Manual Installation — alternative
 
-For individual dependency, download and verification steps, use the
-[Fedora](v1.5-verified-installation.md), [Debian](debian-preview-installation.md),
-[Ubuntu](ubuntu-preview-installation.md) and [COSMIC](popos-preview-installation.md)
-guides.
+For individual downloads and verification steps, use the [V2 manual guide](v2-verified-installation.md).
 
 ## Dependencies and verification
 
@@ -67,7 +62,11 @@ upgrade or replace audio routing. On APT systems with stale package lists, run
 `sudo apt-get update` before retrying. No Rust compiler is needed for prebuilt
 packages. See [dependencies and optional services](dependencies.md).
 
-Signature verification uses **GitHub CLI 2.102.0 or newer**, which includes
+On Fedora, the V2 installer uses GnuPG from `gnupg2` and `gnupg2-verify`. It
+checks the pinned OpenPGP release key, all six signatures, and the exact
+archive checksum before running any downloaded code.
+
+The earlier experimental previews use **GitHub CLI 2.102.0 or newer**, which includes
 [upstream fixes for workflow/ref identity verification](https://github.com/cli/cli/releases/tag/v2.102.0).
 If a suitable system CLI is available, the helper uses it. Otherwise it asks
 whether to download an official, pinned **2.102.0** Linux x86_64 copy into its
@@ -86,7 +85,7 @@ The initial trust for the portable tool is the reviewed helper's upstream
 version/digest pin obtained over GitHub HTTPS; it is not a checksum supplied by
 the Decksmith release being verified.
 
-All six signed subjects are verified against the configured public source commit,
+For the earlier previews, all six signed subjects are verified against the configured public source commit,
 repository, platform-specific signing workflow, main ref and GitHub-hosted runner
 identity. Checksums and archive contents are then validated in a private snapshot
 before any downloaded installer code executes. Release/source pins are reviewed

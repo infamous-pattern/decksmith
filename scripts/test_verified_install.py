@@ -220,6 +220,40 @@ class DebianVerifiedInstallTests(VerifiedInstallTests):
             run.assert_not_called()
 
 
+class OpenPGPVerifiedInstallTests(VerifiedInstallTests):
+    def test_unpinned_key_is_rejected_before_openpgp_commands(self):
+        (self.downloads / VERIFIER.OPENPGP_KEY).write_bytes(b'an untrusted key')
+        archive = self.downloads / VERIFIER.DOWNLOADS[0]
+        with patch.object(VERIFIER.subprocess, 'run') as run:
+            with self.assertRaisesRegex(ValueError, 'key does not match'):
+                self.verify(install=True, stage_root=self.root / 'stage',
+                            openpgp_archive_sha256=digest(archive.read_bytes()))
+            run.assert_not_called()
+        self.assertFalse(self.executed.exists())
+
+    def test_wrong_archive_is_rejected_before_signature_verification(self):
+        with patch.object(VERIFIER, 'verify_openpgp') as verify:
+            with self.assertRaisesRegex(ValueError, 'archive does not match'):
+                self.verify(install=True, stage_root=self.root / 'stage', openpgp_archive_sha256='0' * 64)
+            verify.assert_not_called()
+        self.assertFalse(self.executed.exists())
+
+    def test_detached_signature_must_match_the_pinned_signer(self):
+        key = b'fixture public key'
+        (self.downloads / VERIFIER.OPENPGP_KEY).write_bytes(key)
+        (self.downloads / (VERIFIER.DOWNLOADS[0] + '.asc')).write_bytes(b'fixture signature')
+        archive = self.downloads / VERIFIER.DOWNLOADS[0]
+        wrong_signer = subprocess.CompletedProcess([], 0, '[GNUPG:] VALIDSIG ' + '0' * 40 + ' 2026-12-04\n')
+        results = [subprocess.CompletedProcess([], 0), wrong_signer]
+        with patch.object(VERIFIER, 'OPENPGP_KEY_SHA256', digest(key)), \
+             patch.object(VERIFIER.subprocess, 'run', side_effect=results) as run:
+            with self.assertRaisesRegex(ValueError, 'signature verification failed'):
+                self.verify(install=True, stage_root=self.root / 'stage',
+                            openpgp_archive_sha256=digest(archive.read_bytes()))
+            self.assertEqual([call.args[0][0] for call in run.call_args_list], ['gpg', 'gpgv'])
+        self.assertFalse(self.executed.exists())
+
+
 class UbuntuVerifiedInstallTests(DebianVerifiedInstallTests):
     target = 'ubuntu2604'
 

@@ -23,17 +23,15 @@ sys.dont_write_bytecode = True
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 from runtime_dependencies import runtime_packages
 
+FEDORA_V2 = {
+    'target': 'fedora44', 'version': 'v2.0.0',
+    'source': '1912496fa360033067610bca6e92e230142f5b1a',
+    'openpgp_archive_sha256': 'f264e6c9498973ef410ea45780e0144023ddcce0432fc9c55d3f6b3802a63b97',
+    'manager': 'dnf', 'experimental': False,
+}
 RELEASES = {
-    ('fedora', '44'): {
-        'target': 'fedora44', 'label': 'Fedora Workstation 44 GNOME/Wayland',
-        'version': 'v1.5.2', 'source': '831411fabcb0308169a827c3eefc5e6827a9020c',
-        'manager': 'dnf', 'experimental': False,
-    },
-    ('fedora', '45'): {
-        'target': 'fedora44', 'label': 'Fedora Workstation 45 GNOME/Wayland (Fedora 44 bundle)',
-        'version': 'v1.5.2', 'source': '831411fabcb0308169a827c3eefc5e6827a9020c',
-        'manager': 'dnf', 'experimental': True,
-    },
+    ('fedora', '44'): dict(FEDORA_V2, label='Fedora Workstation 44 GNOME/Wayland'),
+    ('fedora', '45'): dict(FEDORA_V2, label='Fedora Workstation 45 GNOME/Wayland'),
     ('debian', '13'): {
         'target': 'debian13', 'label': 'Debian 13 GNOME/Wayland',
         'version': 'v1.0.0-debian-preview.1', 'source': 'dee2f2c285041dc19388ed579b90886e4b58341a',
@@ -212,11 +210,17 @@ def main(argv=None):
     verifier = verifier_module()
     config = verifier.target_config(selected['target'])
     packages = runtime_packages(release)
+    openpgp_archive = selected.get('openpgp_archive_sha256')
+    if openpgp_archive is not None:
+        packages += ('gnupg2', 'gnupg2-verify')
+        verification_requirement = 'GnuPG with the pinned Decksmith release key'
+    else:
+        verification_requirement = 'GitHub CLI 2.102.0+ or optional pinned temporary copy'
     report = {'platform': selected['label'], 'experimental': selected['experimental'],
               'release': selected['version'], 'source_commit': selected['source'],
               'archive': config[2][0], 'dependencies': list(packages),
               'missing_dependencies': missing_packages(packages, selected['manager']),
-              'verification_requirement': 'GitHub CLI 2.102.0+ or optional pinned temporary copy',
+              'verification_requirement': verification_requirement,
               'startup': 'unchanged; controls not started'}
     if args.check:
         print(json.dumps(report, indent=2))
@@ -229,15 +233,23 @@ def main(argv=None):
     with tempfile.TemporaryDirectory(prefix='decksmith-downloads-') as temporary:
         directory = Path(temporary)
         os.chmod(directory, 0o700)
-        gh_command = verification_cli(directory, allow_portable=args.allow_portable_gh)
         base = 'https://github.com/infamous-pattern/decksmith/releases/download/' + selected['version'] + '/'
-        for name in (*config[3], 'attestation.json'):
+        limits = dict(config[4])
+        if openpgp_archive is not None:
+            signing_files = [verifier.OPENPGP_KEY, *(name + '.asc' for name in config[3])]
+            limits.update(dict.fromkeys(signing_files, verifier.OPENPGP_FILE_LIMIT))
+            verification = {'openpgp_archive_sha256': openpgp_archive}
+        else:
+            signing_files = ['attestation.json']
+            limits['attestation.json'] = 8 * 1024 * 1024
+            verification = {'bundle': directory / 'attestation.json',
+                            'gh_command': verification_cli(directory, allow_portable=args.allow_portable_gh)}
+        for name in (*config[3], *signing_files):
             print('Downloading ' + name, flush=True)
-            download(base + name, directory / name, config[4].get(name, 8 * 1024 * 1024))
+            download(base + name, directory / name, limits[name])
         result = verifier.verify_install(directory, selected['source'],
-                                        bundle=directory / 'attestation.json',
                                         target=selected['target'], install=not args.verify_only,
-                                        stage_root=args.stage_root, gh_command=gh_command)
+                                        stage_root=args.stage_root, **verification)
     print(json.dumps(result, indent=2))
     if result['installed']:
         print('Open Decksmith from your application menu. Close other Stream Deck controllers, '
