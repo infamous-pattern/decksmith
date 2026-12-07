@@ -47,9 +47,9 @@ done
 sha256sum -c SHA256SUMS
 ```
 
-The Fedora `v2.0.0` download is `decksmith-linux-x86_64.tar.gz` from build
-source `1912496fa360033067610bca6e92e230142f5b1a`. Its expected SHA-256 is
-`f264e6c9498973ef410ea45780e0144023ddcce0432fc9c55d3f6b3802a63b97`.
+The Fedora `v2.0.1` download is `decksmith-linux-x86_64.tar.gz` from build
+source `82e0cb325296b28a482ea7460fca7d8c539e6b39`. Its expected SHA-256 is
+`5a7aa76ddd174567bb150290a3a6f9233a14eaa19772456524dcef58c0f59562`.
 
 ## Install or upgrade
 

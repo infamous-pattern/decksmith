@@ -75,11 +75,11 @@ Prebuilt downloads are per-user bundles for **Linux x86_64**.
 
 | System | Availability |
 |---|---|
-| Fedora Workstation 44 and 45, GNOME/Wayland | **Supported.** [Decksmith 2.0.0](https://github.com/infamous-pattern/decksmith/releases/tag/v2.0.0) |
-| Debian 13, GNOME/Wayland | [Experimental Debian V2 preview](https://github.com/infamous-pattern/decksmith/releases/tag/v2.0.0-debian-preview.1) |
-| Ubuntu 26.04, GNOME/Wayland | [Experimental Ubuntu V2 preview](https://github.com/infamous-pattern/decksmith/releases/tag/v2.0.0-ubuntu-preview.1) |
-| Pop!_OS 24.04, COSMIC | [Experimental COSMIC V2 preview](https://github.com/infamous-pattern/decksmith/releases/tag/v2.0.0-popos-preview.1) |
-| openSUSE Tumbleweed, Arch Linux, and Omarchy | Experimental VM targets. [Portable Linux V2 preview](https://github.com/infamous-pattern/decksmith/releases/tag/v2.0.0-portable-preview.1) |
+| Fedora Workstation 44 and 45, GNOME/Wayland | **Supported.** [Decksmith 2.0.1](https://github.com/infamous-pattern/decksmith/releases/tag/v2.0.1) |
+| Debian 13, GNOME/Wayland | [Experimental Debian V2 preview](https://github.com/infamous-pattern/decksmith/releases/tag/v2.0.1-debian-preview.1) |
+| Ubuntu 26.04, GNOME/Wayland | [Experimental Ubuntu V2 preview](https://github.com/infamous-pattern/decksmith/releases/tag/v2.0.1-ubuntu-preview.1) |
+| Pop!_OS 24.04, COSMIC | [Experimental COSMIC V2 preview](https://github.com/infamous-pattern/decksmith/releases/tag/v2.0.1-popos-preview.1) |
+| openSUSE Tumbleweed, Arch Linux, and Omarchy | Experimental VM targets. [Portable Linux V2 preview](https://github.com/infamous-pattern/decksmith/releases/tag/v2.0.1-portable-preview.1) |
 
 See [hardware support and qualification](docs/hardware-support-matrix.md) for
 coverage and limits. Candidate VM results use virtual Decks. Studio checks on

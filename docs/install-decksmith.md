@@ -7,7 +7,7 @@ experimental platforms.
 The simplified helper selects an **existing signed release**, installs missing
 runtime dependencies through the OS package manager, verifies the downloads and
 installs Decksmith for your desktop user. It does not rebuild the app or introduce
-new release binaries. See the [V2 release notes](https://github.com/infamous-pattern/decksmith/releases/tag/v2.0.0)
+new release binaries. See the [2.0.1 release notes](https://github.com/infamous-pattern/decksmith/releases/tag/v2.0.1)
 and [Studio tour](interface-tour.md).
 
 ## Source checkout — optional
@@ -21,7 +21,7 @@ sh scripts/install.sh
 On Debian 13, Ubuntu 26.04 or Pop!_OS 24.04, read the corresponding
 [preview limits](../README.md#downloads-and-compatibility) and add `--experimental`.
 
-Fedora 44 and 45 select the same signed `v2.0.0` Fedora bundle.
+Fedora 44 and 45 select the same signed `v2.0.1` Fedora bundle.
 Debian, Ubuntu and COSMIC select their earlier published previews. Use the
 [manual downloads](v2-verified-installation.md) for those platforms’ V2 previews.
 
