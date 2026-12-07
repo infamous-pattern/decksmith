@@ -30,9 +30,10 @@ needs a separate measurement.
 
 The five-minute background run and a separate 90-second check each observed
 an active playback stream. The shorter run averaged 4.903% of one core.
-Clean quiet-idle qualification remains open. Both 30-second single-Deck
-preview samples had no active playback or non-Decksmith capture at the
-sampling points.
+The [signed 2.0.1 follow-up](2026-12-07-fedora45-2.0.1-acceptance.md#five-minute-quiet-idle)
+completed the five-minute quiet-idle qualification on December 7. Both
+30-second single-Deck preview samples on the December 4 build had no active
+playback or non-Decksmith capture at the sampling points.
 
 | Conditional preview | Requests | p95 round trip | Empty image replies |
 |---|---:|---:|---:|

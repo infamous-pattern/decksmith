@@ -69,13 +69,17 @@ from the same source. [V2 candidate acceptance](checkpoints/2026-12-04-fedora45-
 A fresh Fedora 45 sign-in started Decksmith automatically with both Decks
 ready and Studio closed. The same installed build completed the paired-device
 performance observations. Both preview workloads with one selected Deck were
-measured with playback paused. Clean quiet-idle qualification remains open.
+measured with playback paused.
 [Fedora login and performance](checkpoints/2026-12-04-fedora45-v2-startup-performance.md)
 
 The V2 candidate passed staged installation and Studio checks on all 12
 AI-server guests. The maintainer accepted the V2 workflows on Fedora 45
 with both physical Deck models. See the public release notes for the
 download options and exact release scope.
+
+The later signed 2.0.1 Fedora build passed the physical two-Deck check and
+completed the five-minute quiet-idle follow-up.
+[2.0.1 Fedora acceptance and quiet idle](checkpoints/2026-12-07-fedora45-2.0.1-acceptance.md)
 
 ## Proposed V2 downloads
 
@@ -103,8 +107,9 @@ every replacement before applying the destination layout.
 - [ ] Confirm the release version, date, supported platforms and download destinations.
 - [ ] Build and sign the release artifacts. Verify the checksums, fresh install,
   upgrade with saved profiles, and rollback from the exact release artifacts.
-- [ ] Repeat the quiet-idle measurement on the signed candidate with both
-  Decks connected and playback paused throughout.
+- [x] Complete the five-minute quiet-idle follow-up on
+  [signed 2.0.1](checkpoints/2026-12-07-fedora45-2.0.1-acceptance.md#five-minute-quiet-idle)
+  with both Decks connected and no active playback observed.
 - [ ] Open **About → User guide** in the release build and check its links and
   screenshots. Run the release VM matrix and verify the primary workflows on
   both physical Decks.

@@ -72,7 +72,9 @@ separate runtime and lifecycle work.
 Use isolated AI-server tests and repeat the 12-VM matrix after changes that
 affect runtime or packaging. The [Fedora 45 startup and performance checkpoint](checkpoints/2026-12-04-fedora45-v2-startup-performance.md)
 records the passing fresh-session startup check and the two-Deck measurements.
-Repeat the quiet-idle check on the exact signed candidate.
+The [signed 2.0.1 Fedora acceptance and quiet-idle checkpoint](checkpoints/2026-12-07-fedora45-2.0.1-acceptance.md)
+records physical acceptance on both Decks and closes the five-minute quiet-idle
+follow-up on build `2.0.1-8efcf16dca43`.
 
 The virtual touchscreen remains an experimental source preview for V2.
 Physical touch input is a qualification step before promoting that prototype.
