@@ -1,0 +1,246 @@
+#decksmith-demos {
+  color-scheme: light dark;
+  --ds-text: light-dark(#20252b, #e9edf0);
+  --ds-muted: light-dark(#555d65, #abb4be);
+  --ds-line: light-dark(#d9dde0, #373d44);
+  --ds-soft: light-dark(#f6f7f7, #1a1d21);
+  --ds-link: light-dark(#165eac, #88bcf5);
+  --ds-copper: #f1c58e;
+  color: var(--ds-text);
+  font: 400 16px/1.55 -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
+  display: grid;
+  gap: 35px;
+  max-width: 990px;
+  margin: auto;
+  padding: 28px clamp(14px, 3vw, 30px) 32px;
+  box-sizing: border-box;
+}
+#decksmith-demos * { box-sizing: border-box; }
+#decksmith-demos :is(h1,h2,h3,p,figure,ul) { margin: 0; }
+#decksmith-demos a { color: var(--ds-link); text-decoration: underline; text-underline-offset: 3px; }
+#decksmith-demos :is(a,button):focus-visible { outline: 2px solid var(--ds-link); outline-offset: 4px; }
+#decksmith-demos button { font: inherit; }
+#decksmith-demos .ds-intro { display: grid; gap: 10px; }
+#decksmith-demos .ds-brand { display: flex; align-items: center; gap: 11px; }
+#decksmith-demos .ds-brand img { display: block; width: 36px; height: 36px; }
+#decksmith-demos .ds-wordmark { font-size: 19px; font-weight: 660; letter-spacing: -.02em; }
+#decksmith-demos .ds-tagline { color: var(--ds-muted); font-size: 13px; }
+#decksmith-demos h1 { font-size: clamp(30px, 5.6vw, 53px); line-height: 1.04; font-weight: 690; letter-spacing: -.045em; margin-top: 6px; }
+#decksmith-demos .ds-lede { font-size: clamp(15px, 2vw, 18px); max-width: 64ch; }
+#decksmith-demos .ds-links { display: flex; gap: 9px 20px; flex-wrap: wrap; align-items: center; }
+#decksmith-demos .ds-intro .ds-links { margin-top: 5px; }
+#decksmith-demos .ds-primary {
+  display: inline-flex; align-items: center; gap: 8px; min-height: 40px;
+  padding: 8px 13px; border-radius: 6px;
+  background: light-dark(#215f3e, #2b6546); color: #fff;
+  font-weight: 620; text-decoration: none;
+}
+#decksmith-demos .ds-primary:hover { background: light-dark(#194d32, #327c54); }
+#decksmith-demos .ds-transfer {
+  background:
+    radial-gradient(ellipse at 48% 32%, #6c4734 0%, transparent 57%),
+    radial-gradient(ellipse at 91% 55%, #263144 0%, transparent 53%),
+    linear-gradient(145deg, #332822, #15171c 73%);
+  color: #fff5e9;
+  border: 1px solid #7b5845;
+  border-radius: 13px;
+  padding: clamp(14px, 3.5vw, 33px);
+  display: grid;
+  gap: clamp(14px, 2.3vw, 21px);
+  overflow: hidden;
+}
+#decksmith-demos .ds-transfer-heading { display: grid; gap: 3px; }
+#decksmith-demos .ds-transfer-heading h2 {
+  font-size: clamp(23px, 3.7vw, 36px); line-height: 1.08; letter-spacing: -.035em; font-weight: 660;
+}
+#decksmith-demos .ds-transfer-kicker {
+  color: #efc9a5; font-size: 11px; letter-spacing: .12em; text-transform: uppercase; font-weight: 650;
+}
+#decksmith-demos .ds-pair {
+  display: grid; grid-template-columns: minmax(0, 1.05fr) clamp(20px, 7vw, 90px) minmax(0, 1fr);
+  align-items: center; gap: clamp(3px, 1vw, 13px); max-width: 700px; width: 100%; margin: auto;
+}
+#decksmith-demos .ds-model { display: grid; gap: clamp(3px, 1vw, 10px); min-width: 0; }
+#decksmith-demos .ds-model-name { color: #f6e6da; font-size: clamp(11px, 1.6vw, 14px); text-align: center; }
+#decksmith-demos .ds-device {
+  --ds-plate-pad: clamp(5px, 1.45vw, 15px);
+  border: 1px solid #6c6664; border-bottom-color: #161516;
+  border-radius: clamp(7px, 1.9vw, 17px);
+  padding: var(--ds-plate-pad);
+  display: grid; gap: clamp(4px, .9vw, 8px);
+  background: linear-gradient(150deg, #4d4544, #232226 54%, #19191c);
+  box-shadow: inset 0 1px #ffffff20, inset 0 -3px 3px #0007, 0 10px 19px #0b080bb3;
+}
+#decksmith-demos .ds-key-grid { display: grid; gap: clamp(2px, .55vw, 6px); min-width: 0; }
+#decksmith-demos .ds-plus .ds-key-grid { grid-template-columns: repeat(4, minmax(0,1fr)); }
+#decksmith-demos .ds-mk2 .ds-key-grid { grid-template-columns: repeat(5, minmax(0,1fr)); }
+#decksmith-demos .ds-key {
+  aspect-ratio: 1; min-width: 0; border-radius: clamp(2px, .65vw, 6px);
+  display: flex; align-items: center; justify-content: center;
+  color: #c0d0e1; background: linear-gradient(155deg, #344150, #202832 67%, #181e27);
+  border: 1px solid #15151a; box-shadow: inset 0 1px #ffffff24, 0 2px 1px #0e1012;
+}
+#decksmith-demos .ds-key :is(i,svg) { width: clamp(8px, 2vw, 20px); height: auto; max-width: 55%; }
+#decksmith-demos .ds-key.ds-key-muted { opacity: .75; color: #a7b8c7; }
+#decksmith-demos .ds-key.ds-browser-key {
+  color: #fff2dc; background: radial-gradient(ellipse at 45% 10%, #d99251, #8a4c2c 75%);
+  border-color: #ffc78b; box-shadow: 0 0 12px #e68d505e, inset 0 1px #fff5;
+}
+#decksmith-demos .ds-key.ds-destination { background: #1b1c24; border: 1px dashed #c38a61; color: #e4ab89; }
+#decksmith-demos .ds-destination [data-ds-copied] { display: none; }
+#decksmith-demos .ds-transfer[data-state="draft"] .ds-destination { background: #613c29; border-color: #f3aa6d; }
+#decksmith-demos .ds-transfer[data-state="applied"] .ds-destination {
+  color: #fff2dc; background: radial-gradient(ellipse at 45% 10%, #d99251, #8a4c2c 75%);
+  border: 1px solid #ffc78b; box-shadow: 0 0 15px #e68d5085, inset 0 1px #fff5;
+}
+#decksmith-demos .ds-transfer:is([data-state="draft"], [data-state="applied"]) .ds-destination [data-ds-empty] { display: none; }
+#decksmith-demos .ds-transfer:is([data-state="draft"], [data-state="applied"]) .ds-destination [data-ds-copied] { display: contents; }
+#decksmith-demos .ds-meter {
+  display: grid; grid-template-columns: repeat(4,minmax(0,1fr)); align-items: center; gap: 5px;
+  background: #17222a; border: 1px solid #485962; border-radius: 4px;
+  min-height: clamp(9px, 2.8vw, 23px); padding: 2px 5px;
+}
+#decksmith-demos .ds-meter span { height: 2px; border-radius: 4px; background: linear-gradient(90deg, #89b5ba var(--level), #374a53 var(--level)); }
+#decksmith-demos .ds-knobs { display: grid; grid-template-columns: repeat(4, 1fr); justify-items: center; }
+#decksmith-demos .ds-knobs span {
+  display: block; aspect-ratio: 1; width: 42%; border-radius: 50%;
+  background: radial-gradient(circle at 30% 22%, #777879, #353637 69%, #262629);
+  border: 1px solid #858081; box-shadow: 0 2px 2px #0d0d10;
+}
+#decksmith-demos .ds-trace {
+  color: #fed8ad; font-size: clamp(15px, 4vw, 34px); line-height: 1;
+  display: grid; place-items: center;
+}
+#decksmith-demos .ds-trace::before {
+  content: ""; grid-area: 1 / 1; width: 100%; height: 1px;
+  background: linear-gradient(90deg, transparent, #d3885b 46%, transparent);
+}
+#decksmith-demos .ds-trace span { grid-area: 1 / 1; text-shadow: 0 0 10px #fe9f51; }
+#decksmith-demos .ds-transfer-actions { display: flex; align-items: center; gap: 9px 13px; flex-wrap: wrap; }
+#decksmith-demos .ds-transfer-actions .ds-play { white-space: nowrap; }
+#decksmith-demos .ds-transfer-status { font-size: 14px; color: #f2ded2; flex: 1 1 220px; }
+#decksmith-demos .ds-transfer :is(button,a):focus-visible { outline-color: var(--ds-copper); }
+#decksmith-demos .ds-mini {
+  display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+  align-items: center; gap: 15px clamp(16px, 4vw, 38px);
+  border-top: 1px solid var(--ds-line); padding: 19px 0 10px; margin-top: 9px;
+}
+#decksmith-demos .ds-mini-copy { display: grid; gap: 9px; min-width: 0; }
+#decksmith-demos .ds-mini h2 { font-size: clamp(20px, 3.3vw, 27px); line-height: 1.16; letter-spacing: -.025em; font-weight: 660; }
+#decksmith-demos .ds-mini-copy p { font-size: 14px; }
+#decksmith-demos .ds-mini :is(input[type="search"], .ds-result, .ds-option, .ds-locate) {
+  border: 1px solid var(--ds-line); border-radius: 6px;
+  color: var(--ds-text); background: var(--ds-soft); line-height: 1.25;
+}
+#decksmith-demos .ds-mini :is(.ds-result:hover,.ds-option:hover,.ds-locate:hover) { border-color: var(--ds-link); }
+#decksmith-demos .ds-search-label { display: grid; gap: 4px; color: var(--ds-muted); font-size: 13px; }
+#decksmith-demos .ds-mini input[type="search"] { font: inherit; font-size: 16px; width: 100%; min-width: 0; padding: 8px 9px; }
+#decksmith-demos .ds-results { display: grid; gap: 4px; }
+#decksmith-demos .ds-empty-results { color: var(--ds-muted); padding: 4px 0; }
+#decksmith-demos .ds-result {
+  padding: 6px 8px; display: flex; align-items: baseline; flex-wrap: wrap; gap: 3px 8px; justify-content: space-between;
+  text-align: left; min-height: 34px;
+}
+#decksmith-demos .ds-result-label { font-size: 14px; font-weight: 620; }
+#decksmith-demos .ds-result-meta { font-size: 12px; color: var(--ds-muted); }
+#decksmith-demos .ds-mini :is(.ds-option[aria-pressed="true"],.ds-result[aria-pressed="true"]) {
+  color: var(--ds-text); border-color: var(--ds-link); background: light-dark(#eaf2fc, #202e3e);
+}
+#decksmith-demos .ds-mini .ds-locate { justify-self: start; padding: 7px 10px; font-size: 13px; font-weight: 610; }
+#decksmith-demos .ds-locate:disabled { opacity: .55; }
+#decksmith-demos .ds-control-sample, #decksmith-demos .ds-audio-sample {
+  color: #eaf2fb; background: radial-gradient(ellipse at 80% 0%, #334757, #1a222e 78%);
+  display: grid; gap: 10px; padding: clamp(11px, 2.6vw, 17px); min-width: 0;
+  border: 1px solid #4b5b6a; border-radius: 9px;
+}
+#decksmith-demos .ds-sample-meta { display: flex; justify-content: space-between; gap: 4px 12px; flex-wrap: wrap; font-size: 13px; }
+#decksmith-demos .ds-sample-meta span:last-child { color: #b8cadb; }
+#decksmith-demos .ds-found-pad { max-width: 300px; width: 100%; margin: auto; }
+#decksmith-demos .ds-found-grid { grid-template-columns: repeat(var(--columns, 4), minmax(0, 1fr)); }
+#decksmith-demos .ds-found-grid .ds-key { font-size: 11px; font-weight: 620; }
+#decksmith-demos .ds-key.ds-found-target {
+  color: #25190f; background: linear-gradient(145deg, #ffdbab, #eaa86e);
+  border-color: #ffe6be; box-shadow: 0 0 12px #e68d5085;
+}
+#decksmith-demos .ds-knobs .ds-found-target { background: #bc784b; outline: 2px solid #ffd4a7; outline-offset: 2px; }
+#decksmith-demos .ds-mini-status { font-size: 13px; color: #dceafa; min-height: 1.55em; }
+#decksmith-demos .ds-setting { display: flex; flex-wrap: wrap; gap: 5px; }
+#decksmith-demos .ds-mini .ds-option { padding: 7px 9px; min-height: 33px; font-size: 13px; font-weight: 610; }
+#decksmith-demos .ds-volume { display: grid; gap: 4px; font-size: 13px; color: var(--ds-muted); }
+#decksmith-demos .ds-volume span { display: flex; justify-content: space-between; gap: 8px; }
+#decksmith-demos .ds-volume input { width: 100%; margin: 0; accent-color: var(--ds-link); min-height: 25px; }
+#decksmith-demos .ds-audio-sample { --ds-volume-angle:122.4deg; --ds-signal-angle:75.6deg; --ds-signal:42%; }
+#decksmith-demos .ds-meter-screen { min-height: 104px; display: flex; align-items: center; gap: 17px; padding: 12px; background: #141a21; border-radius: 6px; }
+#decksmith-demos .ds-meter-number { font-size: clamp(24px, 5vw, 40px); font-weight: 665; line-height: 1; }
+#decksmith-demos .ds-meter-number small { display: block; font-size: 12px; font-weight: 400; line-height: 1.6; color: #bccad9; }
+#decksmith-demos .ds-arc-window { position: relative; width: min(46%, 140px); aspect-ratio: 2; overflow: hidden; flex-shrink: 0; }
+#decksmith-demos .ds-signal-arc, #decksmith-demos .ds-volume-arc { position: absolute; border-radius: 50%; aspect-ratio: 1; }
+#decksmith-demos .ds-signal-arc {
+  inset: 0 0 auto; background: conic-gradient(from 270deg, #69cda5 var(--ds-signal-angle), #425160 var(--ds-signal-angle));
+  mask: radial-gradient(closest-side, transparent 82%, #000 83%);
+}
+#decksmith-demos .ds-volume-arc {
+  inset: 19% 9.5% auto; background: conic-gradient(from 270deg, #7eb5fd var(--ds-volume-angle), #425160 var(--ds-volume-angle));
+  mask: radial-gradient(closest-side, transparent 82%, #000 83%);
+}
+#decksmith-demos .ds-activity-bar { display: none; height: 8px; flex: 1 1 46%; border-radius: 8px; background: linear-gradient(90deg, #7eb5fd var(--ds-signal), #425160 var(--ds-signal)); }
+#decksmith-demos .ds-audio-sample[data-style="single"] .ds-volume-arc,
+#decksmith-demos .ds-audio-sample[data-style="classic"] .ds-arc-window { display: none; }
+#decksmith-demos .ds-audio-sample[data-style="single"] .ds-signal-arc { mask: radial-gradient(closest-side, transparent 75%, #000 76%); }
+#decksmith-demos .ds-audio-sample[data-style="classic"] .ds-activity-bar { display: block; }
+#decksmith-demos .ds-audio-sample[data-style="classic"] .ds-meter-number { order: -1; }
+@media (max-width: 610px) {
+  #decksmith-demos .ds-mini { grid-template-columns: minmax(0, 1fr); }
+}
+@media (pointer: coarse) {
+  #decksmith-demos .ds-mini :is(.ds-result, .ds-option, .ds-locate, input) { min-height: 44px; }
+}
+@media (prefers-reduced-motion: no-preference) {
+  #decksmith-demos .ds-transfer[data-state="draft"] .ds-trace span { animation: ds-copy-preview .62s ease-out both; }
+  @keyframes ds-copy-preview { 0% { transform: translateX(-25%); opacity: .42; } 100% { transform: translateX(0); opacity: 1; } }
+}
+#decksmith-demos .ds-play {
+  display: inline-flex; align-items: center; gap: 8px; justify-self: start;
+  min-height: 42px; padding: 8px 13px; color: #2c2017; background: var(--ds-copper);
+  border: 1px solid var(--ds-copper); border-radius: 6px; font-weight: 650;
+}
+#decksmith-demos .ds-play:hover { background: #f7d9b3; }
+
+:root {
+  color-scheme: light dark;
+  background: light-dark(#ffffff, #171b21);
+}
+body { margin: 0; }
+#decksmith-demos :is(a, button, summary, input):focus-visible {
+  outline: 2px solid var(--ds-link);
+  outline-offset: 4px;
+}
+#decksmith-demos :is(button:not(:disabled), summary) { cursor: pointer; }
+#decksmith-demos .ds-demo-nav {
+  border-top: 1px solid var(--ds-line);
+  padding-top: 9px;
+}
+#decksmith-demos .ds-demo-nav a,
+#decksmith-demos .ds-demo-clip summary { min-height: 30px; padding-block: 3px; }
+#decksmith-demos .ds-demo-clip { grid-column: 1 / -1; }
+#decksmith-demos .ds-demo-clip summary { color: var(--ds-link); width: fit-content; }
+#decksmith-demos .ds-demo-clip video {
+  display: block;
+  width: min(100%, 650px);
+  aspect-ratio: 16 / 9;
+  border-radius: 8px;
+  background: #151b23;
+  margin-block: 9px;
+}
+#decksmith-demos .ds-footer {
+  border-top: 1px solid var(--ds-line);
+  padding-top: 15px;
+  display: grid;
+  gap: 12px;
+}
+#decksmith-demos .ds-footer h2 { font-size: 1.3rem; letter-spacing: -.02em; }
+#decksmith-demos .ds-footer p { color: var(--ds-muted); margin-top: 2px; }
+#decksmith-demos [id] { scroll-margin-top: 18px; }
+@media (pointer: coarse) {
+  #decksmith-demos :is(.ds-primary,.ds-play,.ds-demo-clip summary) { min-height: 44px; }
+}

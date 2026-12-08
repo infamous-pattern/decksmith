@@ -1,111 +1,121 @@
 # Decksmith
 
-**Open Control, Forged for Linux.**
+## Control your Stream Deck on Linux
 
-Launch apps, tune a microphone, switch pages, and keep an eye on your system
-from the controls under your fingertips. Decksmith is a native GTK4/libadwaita
-app for **Stream Deck +** and the **standard 15-key Stream Deck MK.2**. Use one
-or both, each with its own pages, controls, and brightness. Background controls
-keep working when you close Studio. Core controls work without a cloud account.
+Launch apps, tune your audio, and keep an eye on your system from the keys and
+dials on your desk. Decksmith is a free, open-source Linux app for the
+**Stream Deck +** and **standard 15-key Stream Deck MK.2**. Set up one or both
+in Studio. Your controls keep working after you close the editor.
 
-[Install V2](#install) · [Explore the new Studio](#whats-new-in-v2) ·
-[Documentation](docs/README.md) · [Report an issue](https://github.com/infamous-pattern/decksmith/issues)
+**[Install on Fedora](docs/install-decksmith.md)**
+· **[Try the demos](https://infamous-pattern.github.io/decksmith/)**
+· [Other downloads](#downloads-and-compatibility)
+· [Give feedback](#give-feedback)
 
-## What’s new in V2
+## See Decksmith in action
 
-![Stream Deck Plus in the redesigned Keys & Dials workspace, with three dial display options and the selected dial's preview](docs/images/decksmith-studio-keys-and-dials.png)
+### Copy a key between Decks
 
-- **Find and edit controls across your Decks.** Press **Ctrl+K** to find a key
-  or dial by label, action, target, page, or Deck. **Locate on Deck** highlights
-  it in the preview. Single-click to edit. On the active page of a ready Deck,
-  double-click a saved **Open application** key to launch it, or use **Test
-  Action** on a supported saved control. [Tour Studio](docs/interface-tour.md#redesigned-studio)
-- **Copy keys and fit pages across Decks.** Drag or copy a key in **All
-  Decks**, or use **Fit page** to pick which keys go where. Review replacements
-  and skipped keys before staging the destination draft. Use **Review changes**
-  to see what’s pending across your Decks. [Copy keys and fit pages](docs/USER_GUIDE.md#work-across-decks)
-- **See what your machine is doing.** Put CPU, RAM, disk usage, network rates,
-  GPU usage, or GPU memory on a key. Choose a number, line graph, or histogram,
-  set its color and weight, and pick which AMD, NVIDIA, or Intel GPU to monitor.
-  Studio shows setup hints when a GPU needs an additional tool.
-  [Set up system monitors](docs/system-monitors.md)
-- **Put your display on a dial.** Adjust a supported monitor’s brightness,
-  change Night Light warmth, or adjust GNOME desktop zoom from a key or a Plus
-  dial. Studio detects what your current desktop and monitor expose.
-  [Set up display controls](docs/display-controls.md)
-- **Tune audio with a live preview.** Choose **Dual-arc**, **Single-arc**, or
-  **Classic bar** for an audio dial, and see the new style before you apply it.
-  The dual-arc style shows both configured volume and audio activity.
-  [See the dial styles](docs/audio-meters.md)
-- **Recover an optional Homebridge assignment.** See bridge, discovery, and
-  saved-accessory status separately. If an accessory goes missing, review and
-  stage a compatible replacement while keeping the rest of the control intact.
-  [Rebind an accessory](docs/openhomeb-runtime.md#replace-a-missing-accessory-in-studio)
+Copy a favorite key from one Deck to another in **All Decks**. Review the
+destination draft, then choose **Save and Apply**. For a full page, **Fit page**
+lets you choose the placement and review replacements before you apply them.
 
-## Core controls
+[![Copy a Browser key from a Stream Deck + to a Stream Deck MK.2](docs/demos/media/copy-between-decks.png)](https://infamous-pattern.github.io/decksmith/media/copy-between-decks.mp4)
 
-- Build per-Deck pages, launch apps and websites, control media, and switch pages
-  with the foreground app using the optional GNOME extension.
-- Adjust application, output, microphone, and system-sound levels. Use mute,
-  push-to-talk, and live audio activity feedback on the Stream Deck +.
-- Make the layout yours with labels, images, themes, and bundled fonts. Choose
-  per-device brightness, optional Auto-Lock, and background startup at login.
+[Play the captioned clip](https://infamous-pattern.github.io/decksmith/media/copy-between-decks.mp4) · [Try copying a key](https://infamous-pattern.github.io/decksmith/#copy-between-decks) · [Copy keys and fit pages](docs/USER_GUIDE.md#work-across-decks)
 
-![Example Stream Deck Plus touch strip showing speaker, browser, and microphone audio alongside Deck brightness](docs/images/decksmith-dial-gauges.png)
+### Find a control and see where it sits
 
-[Read the V1.5 release notes](docs/v1.5-release-notes.md) ·
-[Watch the earlier desktop tour](https://www.youtube.com/watch?v=wQgieOBo1VM) ·
-[See the current Studio gallery](docs/interface-tour.md)
+Press **Ctrl+K** in Studio and search by label, action, target, page, or Deck.
+Open a result and choose **Locate on Deck** to highlight its position in the
+Studio preview.
 
-## Install
+[Try Find Anything and Locate on Deck](https://infamous-pattern.github.io/decksmith/#find-and-locate) · [Tour Find Anything](docs/interface-tour.md#find-a-control)
 
-On Fedora 44 or 45, use the [one-command installer](docs/install-decksmith.md)
-to verify and install V2. For the experimental V2 downloads, follow the
-[signed manual installation guide](docs/v2-verified-installation.md). Run the
-installer as your regular desktop user. A prebuilt bundle does not require Rust.
+### Pick a dial display that works for you
 
-Open **Decksmith** from your app menu, close any other Stream Deck controller,
-and choose **Start** under **Background controls**. Use **Start Decksmith at
-login** if you want controls available automatically. Existing layouts and
-startup preferences are preserved when updating.
+On the **Stream Deck +**, choose **Dual-arc**, **Single-arc**, or **Classic bar**
+and preview the style before you apply it. Dual-arc shows the volume setting and
+audio activity together.
 
-### Downloads and compatibility
+[Try the three dial styles](https://infamous-pattern.github.io/decksmith/#dial-display-styles) · [Explore the dial displays](docs/audio-meters.md)
 
-Prebuilt downloads are per-user bundles for **Linux x86_64**.
+The demos use sample layouts and readings. I use a Stream Deck + and an MK.2
+side by side on Fedora and checked both devices on 2.0.1.
+[Fedora test record](docs/checkpoints/2026-12-07-fedora45-2.0.1-acceptance.md)
 
-| System | Availability |
-|---|---|
-| Fedora Workstation 44 and 45, GNOME/Wayland | **Supported.** [Decksmith 2.0.1](https://github.com/infamous-pattern/decksmith/releases/tag/v2.0.1) |
-| Debian 13, GNOME/Wayland | [Experimental Debian V2 preview](https://github.com/infamous-pattern/decksmith/releases/tag/v2.0.1-debian-preview.1) |
-| Ubuntu 26.04, GNOME/Wayland | [Experimental Ubuntu V2 preview](https://github.com/infamous-pattern/decksmith/releases/tag/v2.0.1-ubuntu-preview.1) |
-| Pop!_OS 24.04, COSMIC | [Experimental COSMIC V2 preview](https://github.com/infamous-pattern/decksmith/releases/tag/v2.0.1-popos-preview.1) |
-| openSUSE Tumbleweed, Arch Linux, and Omarchy | Experimental VM targets. [Portable Linux V2 preview](https://github.com/infamous-pattern/decksmith/releases/tag/v2.0.1-portable-preview.1) |
+## What else can you put on a key or dial?
 
-See [hardware support and qualification](docs/hardware-support-matrix.md) for
-coverage and limits. Candidate VM results use virtual Decks. Studio checks on
-Arch Linux and Omarchy used an isolated X11 display. Physical-device checks are
-documented separately.
-[Other development test platforms](docs/ROADMAP.md#os-testing-host-policy--october-10)
+- **Build pages for the way you work.** Launch apps and websites, control
+  media, and use the optional GNOME extension to switch pages with the
+  foreground app. Use **Test Action** in Studio to try supported saved
+  controls. [Studio user guide](docs/USER_GUIDE.md)
+- **Keep system stats in view.** Put CPU, RAM, disk, network, GPU usage, or
+  GPU memory on a key as a number, line graph, or histogram. Choose which AMD,
+  NVIDIA, or Intel GPU to watch, with setup hints for missing tools.
+  [System monitor guide](docs/system-monitors.md)
+- **Reach for a dial to adjust sound or light.** Control app, output, or
+  microphone volume and mute. On supported GNOME setups, adjust monitor
+  brightness, Night Light warmth, or desktop zoom.
+  [Audio controls](docs/audio-controls-foundation.md) ·
+  [Display controls](docs/display-controls.md)
+- **Reconnect a Homebridge control.** The optional Homebridge integration shows
+  bridge, discovery, and accessory status. Guided rebind helps you replace a
+  missing accessory while keeping the rest of the assignment.
+  [Homebridge recovery](docs/openhomeb-runtime.md#replace-a-missing-accessory-in-studio)
 
-## Help and development
+## Downloads and compatibility
 
-- **Using Decksmith** · [Studio user guide](docs/USER_GUIDE.md) ·
-  [Audio targets and meters](docs/audio-controls-foundation.md) ·
-  [Back up and recover a layout](docs/layout-packages.md)
-- **Troubleshooting** · [Installation, USB access, and rollback](docs/installation.md) ·
-  [Control status and feedback](docs/control-feedback.md)
-- **Contributing** · [Development setup](docs/DEVELOPMENT.md) ·
-  [Roadmap](docs/ROADMAP.md) · [Security reporting](SECURITY.md)
+Decksmith 2.0.1 ships signed per-user bundles for **Linux x86_64**.
 
-For bug reports, include your distro and desktop session, the build shown in
-**About**, the Deck model, and the steps to reproduce. Remove private details
-from any attached logs or screenshots.
+| System | Status | Download |
+| --- | --- | --- |
+| Fedora Workstation 44 and 45, GNOME/Wayland | Supported | [One-command install](docs/install-decksmith.md) · [Signed Fedora bundle](https://github.com/infamous-pattern/decksmith/releases/tag/v2.0.1) |
+| Debian 13, GNOME/Wayland | Experimental | [Signed Debian preview](https://github.com/infamous-pattern/decksmith/releases/tag/v2.0.1-debian-preview.1) |
+| Ubuntu 26.04, GNOME/Wayland | Experimental | [Signed Ubuntu preview](https://github.com/infamous-pattern/decksmith/releases/tag/v2.0.1-ubuntu-preview.1) |
+| Pop!_OS 24.04, COSMIC | Experimental | [Signed Pop!_OS preview](https://github.com/infamous-pattern/decksmith/releases/tag/v2.0.1-popos-preview.1) |
+| openSUSE Tumbleweed, Arch Linux, and Omarchy | Experimental VM targets | [Signed portable preview](https://github.com/infamous-pattern/decksmith/releases/tag/v2.0.1-portable-preview.1) |
 
-## License and trademarks
+Run the installer as your regular desktop user. Open **Decksmith** from your
+app menu, close any other Stream Deck controller, and choose **Start** under
+**Background controls**. Updates preserve your layouts and startup preferences.
 
-Decksmith is [Apache-2.0](LICENSE). Bundled [fonts](assets/fonts/README.md) and
-[icons](docs/appearance-and-icons.md) have separate notices. Elgato and Stream
-Deck are trademarks of Corsair Memory, Inc. Decksmith is an independent project.
+[Verify, install, or roll back](docs/v2-verified-installation.md) ·
+[Hardware support and testing](docs/hardware-support-matrix.md)
 
-Decksmith is built with human design, review, and testing, with ChatGPT/Codex
-assistance. [Support Decksmith](https://buymeacoffee.com/infamouspattern).
+## Give feedback
+
+What did you put on your first key? What worked well, and where did you get
+stuck? Please open a GitHub issue so I can keep track and follow up. For a bug,
+include your distro, desktop session, Deck model, Decksmith build from **About**,
+and what you did before it happened.
+
+[Report a bug](https://github.com/infamous-pattern/decksmith/issues/new?template=bug_report.md) ·
+[Suggest a feature](https://github.com/infamous-pattern/decksmith/issues/new?template=feature_request.md) ·
+[Share general feedback](https://github.com/infamous-pattern/decksmith/issues/new?template=general_feedback.md)
+
+## Contribute
+
+Tell us how an experimental build works on your distro, make a confusing
+setup step clearer, or help build Studio. Documentation and some tests can be
+worked on without a physical Deck.
+
+[Contribution guide](CONTRIBUTING.md) ·
+[Development setup](docs/DEVELOPMENT.md) ·
+[Roadmap](docs/ROADMAP.md) ·
+[Security reporting](SECURITY.md)
+
+## About this project
+
+Decksmith is an independent project licensed under
+[Apache-2.0](LICENSE).
+Bundled [fonts](assets/fonts/README.md)
+and [icons](docs/appearance-and-icons.md)
+have separate notices. Elgato and Stream Deck are trademarks of Corsair Memory, Inc.
+
+For transparency, I use ChatGPT and Codex to help with the code, debugging,
+and documentation. I decide what to build, new features, and what gets tested
+on my own Decks.
+
+[Documentation](docs/README.md) ·
+[Support Decksmith](https://buymeacoffee.com/infamouspattern)
