@@ -1,6 +1,6 @@
 # Decksmith remaining roadmap
 
-This is the implementation roadmap, updated December 4, 2026. The v0.4 product
+This is the implementation roadmap, updated December 9, 2026. The v0.4 product
 and architecture documents remain the broader design baseline. Items below are
 planned work unless explicitly marked implemented; this is not authorization to
 change system routing.
@@ -80,6 +80,58 @@ The virtual touchscreen remains an experimental source preview for V2.
 Physical touch input is a qualification step before promoting that prototype.
 Portable touchscreen layouts, playback feedback, sequences, and plugin
 expansion follow the applicable reliability and qualification gates below.
+
+### V2.5 — Starter Layouts
+
+Prioritize **Starter Layouts** in Studio alongside the Stream Controller and
+OpenDeck imports. Build on the same destination selection, placement preview
+and draft review. The two workflows share layout validation and the
+**Save and Apply** step.
+
+- Offer two built-in layouts from Studio Home. **Audio & Media** uses playback
+  and available audio controls. **System Dashboard** uses built-in monitors,
+  with GPU and other optional readings guided by detected capabilities.
+- Preview the layout for the selected Stream Deck Plus or MK.2. Show what will
+  fit and which controls need a local target or prerequisite. Explain which
+  controls are skipped when the hardware or desktop cannot support them.
+- Default to a new page on the selected Deck. Show any replacements before
+  loading a draft into an existing page. Keep preview, **Load draft**, and
+  **Save and Apply** separate. Reuse the existing discard and recovery flows.
+- Verify both Deck geometries, an existing layout with unsaved edits, missing
+  prerequisites, cancel/discard, and applying only to the selected Deck.
+  Include Starter Layouts in the V2.5 Studio qualification.
+
+The initial layouts use built-in actions with local target selection. See
+[Elgato’s Stream Deck 8.0 release notes](https://help.elgato.com/hc/en-us/articles/53867545882385-Elgato-Stream-Deck-8-0-Release-Notes)
+for the feature reference.
+
+### Later — AI-assisted drafts and virtual Deck improvements
+
+- **Optional Decksmith MCP server.** Assess a local, opt-in companion after the
+  V2.5 layout review flow is in place. The AI client launches it over
+  [standard input and output](https://modelcontextprotocol.io/specification/2026-07-28/basic/transports/stdio).
+  Start with synthetic layouts and a small set of tools for listing supported
+  actions and validating a proposed layout. Estimate **2–3 engineering days**
+  for a prototype in one client. The estimate assumes an SDK that works with
+  the selected client and build environment.
+- **AI-assisted layout drafts in Studio.** Estimate **5–8 additional
+  engineering days** for an experimental candidate. Reuse the device-scoped
+  workspace queries, validation, preview, and V2.5 review flow. Let the user
+  choose which Deck or page context to share. Send only the fields needed to
+  build a draft and keep paths, credentials and unrelated settings out of tool
+  results. Studio reviews the proposed changes and owns **Save and Apply**.
+  Verify wrong-device, stale-revision, malformed-input, and cancel/discard
+  cases, then check packaging and compatibility with the chosen clients.
+  Live action execution, direct saves, plugin installation and network access
+  are outside this draft integration and would require separate design and
+  estimates.
+- **Virtual Deck appearance and pairing.** Qualify physical touch and
+  reconnect first, then consider configurable frame color and width. For a
+  future remote Deck, approve each new pairing locally and provide a way to
+  revoke it. Verify that a revoked pairing cannot reconnect without approval.
+- **Soundboard folder selection.** If the planned soundboard moves forward,
+  consider a folder picker for random playback, with clear handling for empty
+  folders, missing files and unsupported formats.
 
 ### Studio documentation refresh
 
@@ -332,9 +384,9 @@ requirements and candidates, not implemented behavior or a release commitment.
    measurement semantics support it. Defer spectrum, waveform and loudness to a
    bounded readability, privacy and CPU/memory trial after reliability acceptance;
    never record audio or change microphone state to drive a visualization.
-6. **Optional starter profiles — later candidate:** assess separate Work and Audio
-   examples that can be previewed and copied into a new layout. Preserve existing
-   user layouts, model compatibility, unsupported-action warnings and undo/backup.
+6. **Optional starter profiles:** the original Work and Audio examples informed
+   the [V2.5 Starter Layouts](#v25--starter-layouts) plan and its preview, placement
+   and recovery requirements.
 
 Calendar integration, network speed tests, gaming ranks and AI-driven macros are
 separate later feasibility decisions, not part of this scope. Before any calendar
