@@ -44,6 +44,20 @@ The demos use sample layouts and readings. I use a Stream Deck + and an MK.2
 side by side on Fedora and checked both devices on 2.0.1.
 [Fedora test record](docs/checkpoints/2026-12-07-fedora45-2.0.1-acceptance.md)
 
+## Studio App Mixer preview
+
+Open **App Mixer** from the speaker icon in Studio to adjust volume or mute
+individual apps that are playing audio. Apps the mixer has seen stay available
+for assignment during the Studio session, even after they stop playing.
+
+Use **Assign** to put app mute on a key or volume and mute on a Stream Deck +
+dial. Turn the dial to adjust volume and press it to toggle mute. Choose
+**Save and Apply** to put the assignment on your Deck.
+
+I tested the App Mixer on Fedora 45 with both Decks connected. This development
+candidate also passed the 12-VM test matrix. The signed downloads below are for
+the current 2.0.1 release.
+
 ## What else can you put on a key or dial?
 
 - **Build pages for the way you work.** Launch apps and websites, control
