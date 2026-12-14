@@ -217,6 +217,27 @@ The panel separates **Last attempt** failures from live availability, and unsave
 previews do not inherit saved-binding warnings. See [Everyday control feedback](control-feedback.md)
 for the status meanings and safe checks.
 
+## Adjust and assign app audio with App Mixer
+
+1. In Studio, select the Deck and page you want to edit. Open **App Mixer**
+   from the speaker icon in the header.
+2. Start playback in an app to see it under **Active apps**. Move its volume
+   slider or use its mute button. Studio applies these changes immediately
+   to the app's playback streams. Browser tabs that share the same app
+   identity share that setting.
+3. To put the control on your Deck, choose a key or Stream Deck + dial from
+   **Assign to**, then click **Assign** beside the app. A key toggles mute.
+   On the Plus dial, turn for volume and press to toggle mute. The dial
+   assignment applies to the current page.
+4. Review the draft in **Keys & Dials**. You can use **Undo** to recover a
+   replaced assignment. Choose **Save and Apply** when it is ready.
+
+When an app's playback stream closes, the app moves to **Recently active**
+and remains available for assignment. The list includes apps the mixer
+has seen during this Studio session. Start playback again to bring back
+the live volume and mute controls. If the list is empty, check that the
+app is playing through the desktop audio service.
+
 ## Audio targets and volume
 
 Choose Audio volume for a dial, or an Audio action for a key, then select its
@@ -238,7 +259,7 @@ percentage on the touch strip is the selected audio target's level.
 
 **System output** follows Fedora's default output device. When the Magni is the
 default, System output and the named Magni control change the same setting.
-An independent master mixer is not implemented yet.
+Use App Mixer to adjust active apps individually.
 
 Tap an audio touch-strip section to toggle its assigned target's mute state.
 Horizontal swipes still change pages. Brightness-only sections ignore taps.
