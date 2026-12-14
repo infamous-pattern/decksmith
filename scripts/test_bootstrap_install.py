@@ -127,7 +127,7 @@ print('PASS terminal input',flush=True)
         selected = BOOT.select_release(release)
         self.assertEqual(selected['target'], 'fedora44')
         self.assertEqual(selected['source'], BOOT.RELEASES['fedora', '44']['source'])
-        self.assertEqual(selected['version'], 'v2.0.1')
+        self.assertEqual(selected['version'], 'v2.1.0')
         self.assertEqual(selected['openpgp_archive_sha256'],
                          BOOT.RELEASES['fedora', '44']['openpgp_archive_sha256'])
 
@@ -209,9 +209,9 @@ print('PASS terminal input',flush=True)
              patch.object(BOOT, 'download') as download, patch.object(BOOT, 'install_dependencies') as install, \
              patch.object(BOOT.subprocess, 'run') as run, patch('sys.stdout', new_callable=io.StringIO):
             report = BOOT.main(['--check'])
-            self.assertEqual(report['release'], 'v2.0.1')
+            self.assertEqual(report['release'], 'v2.1.0')
             self.assertEqual(BOOT.RELEASES['fedora', '44']['source'],
-                             '82e0cb325296b28a482ea7460fca7d8c539e6b39')
+                             '504fb2ee5da6f7bc09954ccb167f28b3c692a455')
             self.assertIn('GnuPG', report['verification_requirement'])
             self.assertIn('gnupg2-verify', report['dependencies'])
             download.assert_not_called(); install.assert_not_called(); run.assert_not_called()

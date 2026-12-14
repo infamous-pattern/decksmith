@@ -24,9 +24,9 @@ sys.path.insert(0, str(Path(__file__).resolve().parent))
 from runtime_dependencies import runtime_packages
 
 FEDORA_V2 = {
-    'target': 'fedora44', 'version': 'v2.0.1',
-    'source': '82e0cb325296b28a482ea7460fca7d8c539e6b39',
-    'openpgp_archive_sha256': '5a7aa76ddd174567bb150290a3a6f9233a14eaa19772456524dcef58c0f59562',
+    'target': 'fedora44', 'version': 'v2.1.0',
+    'source': '504fb2ee5da6f7bc09954ccb167f28b3c692a455',
+    'openpgp_archive_sha256': '09514116f93eba9520495f3fbe9d673dba38adcbcddb157fa9c23c488162b6d4',
     'manager': 'dnf', 'experimental': False,
 }
 RELEASES = {
