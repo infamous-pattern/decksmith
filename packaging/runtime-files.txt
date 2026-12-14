@@ -9,6 +9,7 @@ SECURITY.md
 # Studio and runtime helpers
 apps/decksmith-studio/action_catalog.py
 apps/decksmith-studio/action_labels.py
+apps/decksmith-studio/app_mixer.py
 apps/decksmith-studio/applications.py
 apps/decksmith-studio/artwork.py
 apps/decksmith-studio/artwork_dialog.py

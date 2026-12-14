@@ -115,6 +115,60 @@ def state(nodes):
     if not levels:return None
     return {'percent':min(1000,round(max(levels))),'muted':all(node.get('mute',False) for node in nodes)}
 
+MAX_APP_STREAMS = 16
+
+
+def app_playback():
+    """List active playback by stable app identity, with its current stream IDs."""
+    groups = {}
+    for node in listing('sink-inputs'):
+        props = node.get('properties', {})
+        if props.get('media.role') == 'event':
+            continue
+        target = app_target(node)
+        if not target or type(node.get('index')) is not int:
+            continue
+        try:
+            validate(target)
+        except ValueError:
+            continue
+        groups.setdefault(target, []).append(node)
+
+    result = {}
+    for target, nodes in groups.items():
+        levels = state(nodes)
+        if levels is None:
+            continue
+        props = nodes[0]['properties']
+        name = props.get('application.name') or props.get('application.process.binary') or target.split('=', 1)[1]
+        streams = tuple(sorted((node['index'], str(node['properties'].get('object.serial', '')),
+                                str(node.get('client', ''))) for node in nodes))
+        result[target] = dict(levels, streams=streams, name=' '.join(name.split())[:100] or 'Audio')
+    return result
+
+
+def set_app_playback(target, streams, *, percent=None, muted=None):
+    """Apply one edit to the stream set shown to the user. Never retry stale input."""
+    validate(target)
+    if not target.startswith('app:'):
+        raise ValueError('Choose an application playback target')
+    if (percent is None) == (muted is None):
+        raise ValueError('Choose a volume or mute change')
+    if percent is not None and (type(percent) is not int or not 0 <= percent <= 100):
+        raise ValueError('Invalid app volume')
+    if muted is not None and type(muted) is not bool:
+        raise ValueError('Invalid app mute state')
+    current = app_playback().get(target)
+    if not current or current['streams'] != streams:
+        raise ValueError('Application playback changed')
+    if len(streams) > MAX_APP_STREAMS:
+        raise ValueError('Too many application streams')
+    operation = 'set-sink-input-volume' if muted is None else 'set-sink-input-mute'
+    value = f'{percent}%' if muted is None else str(int(muted))
+    for index, _, _ in streams:
+        command(operation, str(index), value)
+
+
 def device_icon(target,nodes):
     """Use explicit port/device metadata; never guess from user-editable labels."""
     if target.startswith('app:'):return 'application'
@@ -163,7 +217,7 @@ def execute(action):
         system_sounds.execute(action);return
     kind,nodes=Snapshot().nodes(target)
     if not nodes:raise ValueError('Audio target unavailable')
-    if len(nodes)>16:raise ValueError('Too many application streams')
+    if len(nodes)>MAX_APP_STREAMS:raise ValueError('Too many application streams')
     suffix={'sinks':'sink','sources':'source','sink-inputs':'sink-input'}[kind]
     if action['type']=='audio_adjust':
         percent=action['percent']

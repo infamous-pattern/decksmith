@@ -169,6 +169,44 @@ class Draft:
         key.update(action={'type':'none'},plugin=deepcopy(binding),label=caption,label_position='bottom')
         if icon:key.update(icon_png=list(icon),artwork='application_icon')
 
+    def assign_app_audio(self, page, kind, index, target, name):
+        """Stage app mute on a key or app volume and mute on a page's dial."""
+        from audio_targets import validate
+        from text_labels import generated_label
+
+        validate(target)
+        if not target.startswith('app:'):
+            raise ValueError('Choose an application playback target.')
+        caption = generated_label(name, 'Audio')
+        if kind == 'key':
+            key = self.data['pages'][page]['keys'][index]
+            action = {'type': 'audio_mute', 'target': target}
+            if key.get('plugin') or key['action'] != action:
+                for field in ('plugin', 'follow_page_name', 'media_player', 'icon_png',
+                              'artwork', 'icon_source', 'icon_tint'):
+                    key.pop(field, None)
+                key.update(action=action, label=caption)
+                if key.get('label_position') == 'hidden':
+                    key['label_position'] = 'middle'
+        elif kind == 'dial' and self.data.get('model', 'plus') == 'plus':
+            from dial_model import customize, effective, is_override, store
+
+            dial = effective(self.data, page)[index]
+            press = {'type': 'mute_toggle'}
+            if (dial['rotation'] != 'volume' or dial.get('audio_target') != target
+                    or dial['press'] != press or dial.get('plugin_rotation') or dial.get('plugin_press')):
+                step = dial['step'] if dial['rotation'] == 'volume' else 5
+                for field in ('plugin_rotation', 'plugin_press', 'display_target', 'media_player',
+                              'target_icon_png'):
+                    dial.pop(field, None)
+                dial.update(label=caption, rotation='volume', audio_target=target, step=step, press=press)
+                if not is_override(self.data, page, index):
+                    customize(self.data, page, index)
+                store(self.data, page, index, dial)
+        else:
+            raise ValueError('Choose a control available on this Deck.')
+        self.checkpoint()
+
     def clear_key(self, page, index):
         self.data['pages'][page]['keys'][index] = {'label':'EMPTY','label_position':'hidden','action':{'type':'none'}}
 

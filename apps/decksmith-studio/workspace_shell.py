@@ -57,6 +57,11 @@ class WorkspaceShell:
         self.all_decks_button.update_property([Gtk.AccessibleProperty.LABEL], [tr('All Decks')])
         self.all_decks_button.connect('clicked', self.open_all_decks)
         top.pack_start(self.all_decks_button)
+        self.recent_audio_apps = {}
+        self.app_mixer_button = Gtk.Button(icon_name='audio-volume-high-symbolic', tooltip_text=tr('App Mixer'))
+        self.app_mixer_button.update_property([Gtk.AccessibleProperty.LABEL], [tr('App Mixer')])
+        self.app_mixer_button.connect('clicked', self.open_app_mixer)
+        top.pack_start(self.app_mixer_button)
         self.studio_menu = Gtk.MenuButton(icon_name='view-more-symbolic', tooltip_text=tr('Studio tools'))
         self.studio_menu.update_property([Gtk.AccessibleProperty.LABEL], [tr('Studio tools')])
         actions_popover = Gtk.Popover()
@@ -362,6 +367,15 @@ class WorkspaceShell:
 
     def can_open_tools(self):
         return not self.ed.pending and self.ed.draft is not None and self.ed.get_visible_dialog() is None
+
+    def open_app_mixer(self, _button):
+        if self.ed.get_visible_dialog() is not None:
+            return
+        from app_mixer import AppMixer
+
+        mixer = AppMixer(self)
+        mixer.present(self.ed)
+        mixer.start()
 
     def open_studio_tool(self, _button, action):
         self.studio_menu.popdown()
