@@ -105,15 +105,33 @@ The initial layouts use built-in actions with local target selection. See
 [Elgato’s Stream Deck 8.0 release notes](https://help.elgato.com/hc/en-us/articles/53867545882385-Elgato-Stream-Deck-8-0-Release-Notes)
 for the feature reference.
 
+### Next after V2.5 — Local Decksmith MCP prototype
+
+Build a local, opt-in MCP companion immediately after the V2.5 imports and
+Starter Layouts. Start with one AI client that launches the companion over
+[standard input and output](https://modelcontextprotocol.io/specification/2026-07-28/basic/transports/stdio).
+Estimate **2–3 engineering days** for the prototype, assuming an SDK that works
+with the selected client and build environment.
+
+- **List supported controls.** Return key and dial geometry and the supported
+  built-in action types for the requested Stream Deck Plus or MK.2 model.
+  Read from the model metadata and built-in action catalog. Keep saved
+  profiles, device identifiers, credentials, and local paths out of responses.
+- **Validate a proposed layout.** Reuse the V2.5 validator to check a proposed
+  page for its declared Deck model. Return placement errors or a validated
+  draft for Studio's existing review flow. Studio owns **Save and Apply**.
+- **Test both Decks.** Use local inference and synthetic data to draft and
+  preview an Audio & Media page on both the virtual Stream Deck Plus and
+  virtual MK.2. Verify placement for each model, rejection of wrong-device
+  drafts, unsupported actions and malformed input, and that discarding a draft
+  leaves saved profiles untouched. Confirm Studio previews the draft for each
+  of the two physical Decks on Fedora.
+
+The prototype stays local. Cloud routing, live action execution, direct profile
+writes, and plugin installation are outside its scope.
+
 ### Later — AI-assisted drafts and virtual Deck improvements
 
-- **Optional Decksmith MCP server.** Assess a local, opt-in companion after the
-  V2.5 layout review flow is in place. The AI client launches it over
-  [standard input and output](https://modelcontextprotocol.io/specification/2026-07-28/basic/transports/stdio).
-  Start with synthetic layouts and a small set of tools for listing supported
-  actions and validating a proposed layout. Estimate **2–3 engineering days**
-  for a prototype in one client. The estimate assumes an SDK that works with
-  the selected client and build environment.
 - **AI-assisted layout drafts in Studio.** Estimate **5–8 additional
   engineering days** for an experimental candidate. Reuse the device-scoped
   workspace queries, validation, preview, and V2.5 review flow. Let the user
