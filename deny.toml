@@ -32,7 +32,13 @@ multiple-versions = "deny"
 wildcards = "deny"
 allow-wildcard-paths = true
 # Derive dependencies still require syn 2 alongside zbus 6's syn 3.
-skip = [{ name = "syn", version = "=2.0.119" }]
+skip = [
+    # zbus 6.9 requires windows-sys 0.101 alongside 0.61 for other Windows
+    # dependencies. Remove these two exceptions when the versions converge.
+    { name = "windows-sys", version = "=0.101.0" },
+    { name = "windows-link", version = "=0.101.0" },
+    { name = "syn", version = "=2.0.119" },
+]
 
 [sources]
 unknown-registry = "deny"
