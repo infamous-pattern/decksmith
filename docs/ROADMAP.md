@@ -130,6 +130,70 @@ with the selected client and build environment.
 The prototype stays local. Cloud routing, live action execution, direct profile
 writes, and plugin installation are outside its scope.
 
+### Follow-on after V2.5 and the local MCP prototype — AI Agent Dashboard
+
+Explore an optional, native Decksmith dashboard that helps users see which
+local coding sessions need attention and jump to the right terminal. This
+follows the V2.5 imports, Starter Layouts and local MCP prototype. Their scope
+stays the same. MCP lets an agent propose a Decksmith layout. The dashboard
+lets a user find and monitor agents from a Deck.
+
+Use [DeckShep](https://github.com/kotler/DeckShep) as a design reference for
+session keys, stable selection, status indicators and attention-first navigation.
+Keep it out of Decksmith's runtime dependencies. Its TypeScript
+[Linux preview](https://github.com/kotler/DeckShep/blob/main/docs/OMARCHY.md)
+targets Hyprland and OpenDeck. Qualify window discovery and focus separately
+on Fedora with GNOME.
+
+- **Start with local, opt-in Codex CLI sessions.** Use supported provider events
+  to track a minimal session ID, project label, lifecycle state and freshness.
+  Distinguish **Ready**, **Working**, **Needs input**, **Awaiting approval**,
+  **Done**, **Error** and **Unknown/Offline** where the provider can verify
+  each state. Keep each session on its assigned key until the user explicitly
+  refreshes or compacts the layout.
+- **Show what needs attention.** Prioritize outstanding requests, errors and
+  unseen completions. The Codex
+  [PermissionRequest hook](https://learn.chatgpt.com/docs/hooks#permissionrequest)
+  runs before a prompt. It cannot establish whether the prompt is still open
+  or how it was resolved. Show **Check Codex** until the installed CLI provides
+  a more precise signal. Leave approvals in Codex. A **Stop** event establishes
+  only that a turn ended. If an unresolved status expires, show **Unknown/Stale**.
+- **Navigate without acting.** Reuse the daemon, device-scoped renderer and
+  GNOME companion interfaces. Verify a narrowly scoped GNOME focus adapter
+  without parsing arbitrary window titles or emulating input. Track simultaneous
+  sessions in the same repository independently. A provider session ID alone
+  cannot establish which live terminal or window belongs to it. A press may
+  focus a uniquely verified target but cannot answer a request. If identity
+  is stale or ambiguous, show an unknown state and leave focus where it is.
+- **Preview both Decks in Studio first.** On MK.2, try session keys, an
+  attention key and paging. On Plus, explore dial selection and a touch-strip
+  status summary. Preserve saved audio assignments and other controls.
+- **Isolate providers and permissions.** Keep the Rust state model independent
+  of providers, with an optional adapter for each. Require explicit setup for
+  observational hooks and make access revocable. Preserve existing hooks and
+  make installation reversible. Review
+  [DeckShep's Codex identity checks](https://github.com/kotler/DeckShep/blob/main/docs/CODEX-HOOKS.md).
+  Filter hook events at intake and never persist raw payloads. Retain only
+  minimal local metadata. Exclude prompts, transcripts, credentials, tool
+  payloads and unrelated window content. Avoid cloud routing and new broad
+  permissions.
+- **Acceptance.** Use synthetic sessions on both VirtualDeck models to check
+  concurrency, attention priority, stable slots, completion, disconnects,
+  provider crashes, stale identities, ambiguous targets, lock/suspend and
+  removal. Verify ordinary controls and saved layouts stay intact. Test native
+  focus on Fedora/GNOME and qualify both physical Decks before claiming support.
+  Record privacy, latency and idle-load results and verify compatibility with
+  the selected Codex release.
+- **Later.** Evaluate Claude Code as a second provider and consider additional
+  controls only after acceptance of the read-only status and focus prototype.
+  Prompt submission, interruption, approval or denial, permission changes,
+  automatic action execution and remote agent access each require separate
+  design, consent and validation.
+
+Defer scheduling and effort estimates until the provider and GNOME integration
+are qualified. If adapting source, preserve applicable Apache-2.0 license and
+notice obligations and check the terms for any third-party material.
+
 ### Later — AI-assisted drafts and virtual Deck improvements
 
 - **AI-assisted layout drafts in Studio.** Estimate **5–8 additional
