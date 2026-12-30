@@ -20,7 +20,7 @@ tracing-subscriber.workspace = true
 
 serde.workspace = true
 signal-hook = "0.3"
-zbus = { version = "=6.9.0", default-features = false, features = ["default-rt", "proxy", "service", "tracing"] }
+zbus = { version = "=6.10.0", default-features = false, features = ["default-rt", "proxy", "service", "tracing"] }
 image = { version = "0.25", default-features = false, features = ["png"] }
 skrifa = "0.47.0"
 tiny-skia = "0.12.0"
